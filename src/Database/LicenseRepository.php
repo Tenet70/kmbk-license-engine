@@ -42,15 +42,17 @@ class LicenseRepository {
 	public function find( int $id ): ?object {
 		global $wpdb;
 		$table = $this->table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $table, $id ) );
 		return $row ? $this->hydrate( $row ) : null;
 	}
 
 	public function find_by_key( string $license_key ): ?object {
 		global $wpdb;
 		$table = $this->table();
-		$row   = $wpdb->get_row(
-			$wpdb->prepare( "SELECT * FROM {$table} WHERE license_key = %s LIMIT 1", strtoupper( trim( $license_key ) ) )
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT * FROM %i WHERE license_key = %s LIMIT 1', $table, strtoupper( trim( $license_key ) ) )
 		);
 		return $row ? $this->hydrate( $row ) : null;
 	}
@@ -63,8 +65,9 @@ class LicenseRepository {
 	public function find_by_order_ref( string $order_ref ): array {
 		global $wpdb;
 		$table = $this->table();
-		$rows  = $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$table} WHERE order_ref = %s ORDER BY id ASC", sanitize_text_field( $order_ref ) )
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM %i WHERE order_ref = %s ORDER BY id ASC', $table, sanitize_text_field( $order_ref ) )
 		);
 		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
 	}
@@ -77,9 +80,11 @@ class LicenseRepository {
 	public function get_for_user( \WP_User $user ): array {
 		global $wpdb;
 		$table = $this->table();
-		$rows  = $wpdb->get_results(
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE user_id = %d OR (customer_email != '' AND LOWER(customer_email) = LOWER(%s)) ORDER BY id DESC",
+				"SELECT * FROM %i WHERE user_id = %d OR (customer_email != '' AND LOWER(customer_email) = LOWER(%s)) ORDER BY id DESC",
+				$table,
 				$user->ID,
 				$user->user_email
 			)
@@ -95,37 +100,36 @@ class LicenseRepository {
 	 */
 	public function query( array $args = array() ): array {
 		global $wpdb;
-		$table  = $this->table();
-		$where  = array( '1=1' );
-		$params = array();
+		$table      = $this->table();
+		$product_id = ! empty( $args['product_id'] ) ? (int) $args['product_id'] : 0;
+		$status     = ! empty( $args['status'] ) ? sanitize_key( (string) $args['status'] ) : '';
+		$search     = ! empty( $args['search'] ) ? sanitize_text_field( (string) $args['search'] ) : '';
+		$like       = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
+		$limit      = max( 1, (int) ( $args['limit'] ?? 50 ) );
+		$offset     = max( 0, (int) ( $args['offset'] ?? 0 ) );
 
-		if ( ! empty( $args['product_id'] ) ) {
-			$where[]  = 'product_id = %d';
-			$params[] = (int) $args['product_id'];
-		}
-
-		if ( ! empty( $args['status'] ) ) {
-			$where[]  = 'status = %s';
-			$params[] = sanitize_key( (string) $args['status'] );
-		}
-
-		if ( ! empty( $args['search'] ) ) {
-			$like     = '%' . $wpdb->esc_like( sanitize_text_field( (string) $args['search'] ) ) . '%';
-			$where[]  = '(license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s)';
-			$params[] = $like;
-			$params[] = $like;
-			$params[] = $like;
-			$params[] = $like;
-		}
-
-		$limit    = max( 1, (int) ( $args['limit'] ?? 50 ) );
-		$offset   = max( 0, (int) ( $args['offset'] ?? 0 ) );
-		$sql      = "SELECT * FROM {$table} WHERE " . implode( ' AND ', $where ) . ' ORDER BY id DESC LIMIT %d OFFSET %d';
-		$params[] = $limit;
-		$params[] = $offset;
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				WHERE ( %d = 0 OR product_id = %d )
+					AND ( %s = '' OR status = %s )
+					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s )
+				ORDER BY id DESC LIMIT %d OFFSET %d",
+				$table,
+				$product_id,
+				$product_id,
+				$status,
+				$status,
+				$search,
+				$like,
+				$like,
+				$like,
+				$like,
+				$limit,
+				$offset
+			)
+		);
 		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
 	}
 
@@ -133,10 +137,11 @@ class LicenseRepository {
 		global $wpdb;
 		$table = $this->table();
 		if ( '' !== $status ) {
-			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", sanitize_key( $status ) ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+			return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status = %s', $table, sanitize_key( $status ) ) );
 		}
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) );
 	}
 
 	/**
@@ -219,6 +224,7 @@ class LicenseRepository {
 			'updated_at'     => $now,
 		);
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
 		$ok = $wpdb->insert( $this->table(), $insert );
 		if ( false === $ok ) {
 			return new \WP_Error( 'kf_db_error', __( 'Could not create license key.', 'keyforge' ) );
@@ -251,6 +257,7 @@ class LicenseRepository {
 			$update['entitlements'] = wp_json_encode( $data['entitlements'] );
 		}
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return false !== $wpdb->update( $this->table(), $update, array( 'id' => $id ) );
 	}
 
@@ -265,6 +272,7 @@ class LicenseRepository {
 	public function delete( int $id ): bool {
 		global $wpdb;
 		keyforge()->activations->delete_for_license( $id );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return false !== $wpdb->delete( $this->table(), array( 'id' => $id ), array( '%d' ) );
 	}
 
@@ -289,9 +297,11 @@ class LicenseRepository {
 		$table = $this->table();
 		$now   = current_time( 'mysql', true );
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$table} SET status = 'expired', updated_at = %s WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at <= %s",
+				"UPDATE %i SET status = 'expired', updated_at = %s WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at <= %s",
+				$table,
 				$now,
 				$now
 			)

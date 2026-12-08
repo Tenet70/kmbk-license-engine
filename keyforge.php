@@ -4,7 +4,7 @@
  * Plugin URI:        https://github.com/Tenet70/keyforge
  * Description:       Self-hosted WordPress software licensing server for Free/Pro WordPress plugins, themes, and PHP apps. Free edition supports up to 3 license keys and 3 active license uses with seat-limited domain activation, REST verification API, delivery emails, and a drop-in PHP Client SDK. Upgrade to KeyForge Pro for unlimited licenses, auto-updates, WooCommerce, Stripe/PayPal webhooks, customer portal, bulk keys, and audit logs.
  * Version:           1.0.0
- * Requires at least: 6.0
+ * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            KeyForge
  * License:           GPL-2.0-or-later

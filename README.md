@@ -1,4 +1,4 @@
-# KeyForge — Self-Hosted WordPress Software License Server (Free Core)
+# KeyForge — Self-Hosted License Server
 
 Run your own software licensing server directly on any standard **cPanel / PHP WordPress site** — no FOSSBilling, no Docker containers, and no recurring third-party licensing fees. Works for WordPress plugins, themes, and custom PHP applications.
 

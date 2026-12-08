@@ -196,7 +196,7 @@ final class Plugin {
 	 * Return client IP address safely.
 	 */
 	public static function get_client_ip(): string {
-		$ip = (string) ( $_SERVER['REMOTE_ADDR'] ?? '' );
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 		return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
 	}
 }

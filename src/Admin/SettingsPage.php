@@ -35,10 +35,16 @@ class SettingsPage {
 			$existing = array();
 		}
 
+		$raw_prefix = isset( $_POST['key_prefix'] ) ? sanitize_text_field( wp_unslash( $_POST['key_prefix'] ) ) : 'KF';
+		$key_prefix = strtoupper( (string) preg_replace( '/[^A-Z0-9]/i', '', $raw_prefix ) );
+		if ( '' === $key_prefix ) {
+			$key_prefix = 'KF';
+		}
+
 		$updated = array_merge(
 			$existing,
 			array(
-				'key_prefix'               => strtoupper( preg_replace( '/[^A-Z0-9]/', '', (string) wp_unslash( $_POST['key_prefix'] ?? 'KF' ) ) ) ?: 'KF',
+				'key_prefix'               => $key_prefix,
 				'rate_limit_per_minute'    => max( 10, absint( $_POST['rate_limit_per_minute'] ?? 60 ) ),
 				'send_delivery_email'      => ! empty( $_POST['send_delivery_email'] ) ? 1 : 0,
 				'email_from_name'          => sanitize_text_field( (string) wp_unslash( $_POST['email_from_name'] ?? '' ) ),

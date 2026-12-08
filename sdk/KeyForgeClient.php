@@ -1,15 +1,14 @@
 <?php
 /**
- * KeyForge Drop-In Client SDK for WordPress Plugins (Free/Pro Gating + Auto-Updates).
+ * KeyForge Drop-In Client SDK for WordPress Plugins (Free/Pro Feature Gating & License Activation).
  *
  * Copy this single file into any WordPress plugin you distribute and instantiate it:
  *
  *   require_once __DIR__ . '/KeyForgeClient.php';
  *   $license = new KeyForgeClient( array(
- *       'server_url'  => 'https://your-license-server.com/',
- *       'product'     => 'my-plugin-pro',
- *       'plugin_file' => __FILE__,
- *       'version'     => '1.0.0',
+ *       'server_url' => 'https://your-license-server.com/',
+ *       'product'    => 'my-plugin-pro',
+ *       'version'    => '1.0.0',
  *   ) );
  *
  *   if ( $license->is_pro() ) { ... }
@@ -31,28 +30,19 @@ class KeyForgeClient {
 
 	private string $server_url;
 	private string $product;
-	private string $plugin_file;
-	private string $plugin_basename;
 	private string $version;
 	private string $option_key;
 	private string $cache_key;
 
 	/**
-	 * @param array<string, string> $config server_url, product, plugin_file, version.
+	 * @param array<string, string> $config server_url, product, version.
 	 */
 	public function __construct( array $config ) {
-		$this->server_url      = trailingslashit( (string) ( $config['server_url'] ?? '' ) );
-		$this->product         = sanitize_title( (string) ( $config['product'] ?? '' ) );
-		$this->plugin_file     = (string) ( $config['plugin_file'] ?? '' );
-		$this->plugin_basename = '' !== $this->plugin_file ? plugin_basename( $this->plugin_file ) : $this->product . '/' . $this->product . '.php';
-		$this->version         = (string) ( $config['version'] ?? '1.0.0' );
-		$this->option_key      = 'keyforge_license_' . $this->product;
-		$this->cache_key       = 'keyforge_cache_' . $this->product;
-
-		if ( '' !== $this->server_url && '' !== $this->product ) {
-			add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'inject_plugin_update' ) );
-			add_filter( 'plugins_api', array( $this, 'plugin_info_modal' ), 20, 3 );
-		}
+		$this->server_url = trailingslashit( (string) ( $config['server_url'] ?? '' ) );
+		$this->product    = sanitize_title( (string) ( $config['product'] ?? '' ) );
+		$this->version    = (string) ( $config['version'] ?? '1.0.0' );
+		$this->option_key = 'keyforge_license_' . $this->product;
+		$this->cache_key  = 'keyforge_cache_' . $this->product;
 	}
 
 	/**
@@ -203,10 +193,12 @@ class KeyForgeClient {
 		$notice = '';
 		$error  = '';
 
-		if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) && ! empty( $_POST['kf_sdk_nonce'] ) ) {
+		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+		if ( 'POST' === $request_method && ! empty( $_POST['kf_sdk_nonce'] ) ) {
 			if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kf_sdk_nonce'] ) ), 'kf_sdk_' . $this->product ) ) {
 				if ( isset( $_POST['kf_sdk_activate'] ) ) {
-					$res = $this->activate( sanitize_text_field( (string) wp_unslash( $_POST['kf_sdk_key'] ?? '' ) ) );
+					$submitted_key = isset( $_POST['kf_sdk_key'] ) ? sanitize_text_field( wp_unslash( $_POST['kf_sdk_key'] ) ) : '';
+					$res           = $this->activate( $submitted_key );
 					if ( is_wp_error( $res ) ) {
 						$error = $res->get_error_message();
 					} else {
@@ -253,114 +245,13 @@ class KeyForgeClient {
 							! empty( $status['expires_at'] ) ? esc_html( (string) $status['expires_at'] ) : esc_html__( 'Lifetime', 'keyforge' )
 						);
 					} else {
-						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features and automatic updates.', 'keyforge' );
+						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features.', 'keyforge' );
 					}
 					?>
 				</p>
 			</form>
 		</div>
 		<?php
-	}
-
-	/**
-	 * Hook into WordPress's native plugin update checker.
-	 *
-	 * @param mixed $transient Update plugins transient.
-	 * @return mixed
-	 */
-	public function inject_plugin_update( $transient ) {
-		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
-			return $transient;
-		}
-
-		$remote = $this->fetch_update_info();
-		if ( ! is_array( $remote ) || empty( $remote['version'] ) ) {
-			return $transient;
-		}
-
-		if ( version_compare( $this->version, (string) $remote['version'], '<' ) ) {
-			$transient->response[ $this->plugin_basename ] = (object) array(
-				'slug'         => $this->product,
-				'plugin'       => $this->plugin_basename,
-				'new_version'  => (string) $remote['version'],
-				'package'      => (string) ( $remote['download_url'] ?? '' ),
-				'requires'     => (string) ( $remote['requires'] ?? '6.0' ),
-				'tested'       => (string) ( $remote['tested'] ?? '6.7' ),
-				'requires_php' => (string) ( $remote['requires_php'] ?? '7.4' ),
-			);
-		}
-
-		return $transient;
-	}
-
-	/**
-	 * Populate the "View version details" modal inside WordPress Plugins screen.
-	 *
-	 * @param mixed  $res    Existing result.
-	 * @param string $action API action.
-	 * @param object $args   Request args.
-	 * @return mixed
-	 */
-	public function plugin_info_modal( $res, string $action, object $args ) {
-		if ( 'plugin_information' !== $action || empty( $args->slug ) || $args->slug !== $this->product ) {
-			return $res;
-		}
-
-		$remote = $this->fetch_update_info();
-		if ( ! is_array( $remote ) || empty( $remote['version'] ) ) {
-			return $res;
-		}
-
-		return (object) array(
-			'name'          => (string) ( $remote['name'] ?? $this->product ),
-			'slug'          => $this->product,
-			'version'       => (string) $remote['version'],
-			'requires'      => (string) ( $remote['requires'] ?? '6.0' ),
-			'tested'        => (string) ( $remote['tested'] ?? '6.7' ),
-			'requires_php'  => (string) ( $remote['requires_php'] ?? '7.4' ),
-			'last_updated'  => (string) ( $remote['last_updated'] ?? '' ),
-			'download_link' => (string) ( $remote['download_url'] ?? '' ),
-			'sections'      => array(
-				'changelog' => wp_kses_post( wpautop( (string) ( $remote['changelog'] ?? '' ) ) ),
-			),
-		);
-	}
-
-	/**
-	 * Fetch update info from KeyForge server (cached 6 hours).
-	 *
-	 * @return array<string, mixed>|null
-	 */
-	private function fetch_update_info(): ?array {
-		$cache_key = 'kf_upd_' . $this->product;
-		$cached    = get_transient( $cache_key );
-		if ( is_array( $cached ) ) {
-			return $cached;
-		}
-
-		$state = $this->get_stored_state();
-		$url   = add_query_arg(
-			array(
-				'product'     => $this->product,
-				'license_key' => (string) ( $state['license_key'] ?? '' ),
-				'domain'      => $this->current_domain(),
-				'version'     => $this->version,
-			),
-			$this->server_url . 'wp-json/keyforge/v1/update-check'
-		);
-
-		$response = wp_remote_get( $url, array( 'timeout' => 15 ) );
-		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
-			return null;
-		}
-
-		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-		if ( is_array( $data ) ) {
-			set_transient( $cache_key, $data, 6 * HOUR_IN_SECONDS );
-			return $data;
-		}
-
-		return null;
 	}
 
 	/**

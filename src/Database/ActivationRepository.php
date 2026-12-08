@@ -33,10 +33,13 @@ class ActivationRepository {
 	public function get_active_for_license( int $license_id ): array {
 		global $wpdb;
 		$table = $this->activations_table();
-		$rows  = $wpdb->get_results(
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE license_id = %d AND status = 'active' ORDER BY activated_at DESC",
-				$license_id
+				'SELECT * FROM %i WHERE license_id = %d AND status = %s ORDER BY activated_at DESC',
+				$table,
+				$license_id,
+				'active'
 			)
 		);
 		return is_array( $rows ) ? $rows : array();
@@ -45,10 +48,13 @@ class ActivationRepository {
 	public function count_active_for_license( int $license_id ): int {
 		global $wpdb;
 		$table = $this->activations_table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table} WHERE license_id = %d AND status = 'active'",
-				$license_id
+				'SELECT COUNT(*) FROM %i WHERE license_id = %d AND status = %s',
+				$table,
+				$license_id,
+				'active'
 			)
 		);
 	}
@@ -56,17 +62,21 @@ class ActivationRepository {
 	public function count_all_active(): int {
 		global $wpdb;
 		$table = $this->activations_table();
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", 'active' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status = %s', $table, 'active' ) );
 	}
 
 	public function find_active_domain( int $license_id, string $domain ): ?object {
 		global $wpdb;
 		$table = $this->activations_table();
-		$row   = $wpdb->get_row(
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE license_id = %d AND domain = %s AND status = 'active' LIMIT 1",
+				'SELECT * FROM %i WHERE license_id = %d AND domain = %s AND status = %s LIMIT 1',
+				$table,
 				$license_id,
-				$domain
+				$domain,
+				'active'
 			)
 		);
 		return $row ?: null;
@@ -82,6 +92,7 @@ class ActivationRepository {
 
 		$existing = $this->find_active_domain( $license_id, $domain );
 		if ( $existing ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 			$wpdb->update(
 				$table,
 				array(
@@ -94,6 +105,7 @@ class ActivationRepository {
 			return (int) $existing->id;
 		}
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
 		$wpdb->insert(
 			$table,
 			array(
@@ -123,6 +135,7 @@ class ActivationRepository {
 		if ( '' !== $ip ) {
 			$update['ip_address'] = sanitize_text_field( $ip );
 		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$wpdb->update( $this->activations_table(), $update, array( 'id' => $activation_id ) );
 	}
 
@@ -131,6 +144,7 @@ class ActivationRepository {
 	 */
 	public function deactivate_domain( int $license_id, string $domain ): bool {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$updated = $wpdb->update(
 			$this->activations_table(),
 			array( 'status' => 'deactivated' ),
@@ -145,6 +159,7 @@ class ActivationRepository {
 
 	public function deactivate_by_id( int $activation_id, int $license_id ): bool {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$updated = $wpdb->update(
 			$this->activations_table(),
 			array( 'status' => 'deactivated' ),
@@ -158,6 +173,7 @@ class ActivationRepository {
 
 	public function delete_for_license( int $license_id ): void {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$wpdb->delete( $this->activations_table(), array( 'license_id' => $license_id ), array( '%d' ) );
 	}
 
@@ -166,6 +182,7 @@ class ActivationRepository {
 	 */
 	public function log( int $license_id, string $event, string $domain, string $ip, string $result, string $message = '' ): void {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
 		$wpdb->insert(
 			$this->logs_table(),
 			array(
@@ -188,8 +205,9 @@ class ActivationRepository {
 	public function recent_logs( int $limit = 100 ): array {
 		global $wpdb;
 		$table = $this->logs_table();
-		$rows  = $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$table} ORDER BY id DESC LIMIT %d", max( 1, $limit ) )
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM %i ORDER BY id DESC LIMIT %d', $table, max( 1, $limit ) )
 		);
 		return is_array( $rows ) ? $rows : array();
 	}
@@ -201,6 +219,7 @@ class ActivationRepository {
 		global $wpdb;
 		$table  = $this->logs_table();
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( 90 * DAY_IN_SECONDS ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $cutoff ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
 	}
 }

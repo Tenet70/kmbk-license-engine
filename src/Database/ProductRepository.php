@@ -28,22 +28,24 @@ class ProductRepository {
 	public function all(): array {
 		global $wpdb;
 		$table = $this->table();
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = $wpdb->get_results( "SELECT * FROM {$table} ORDER BY id DESC" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY id DESC', $table ) );
 		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
 	}
 
 	public function find( int $id ): ?object {
 		global $wpdb;
 		$table = $this->table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $table, $id ) );
 		return $row ? $this->hydrate( $row ) : null;
 	}
 
 	public function find_by_slug( string $slug ): ?object {
 		global $wpdb;
 		$table = $this->table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE slug = %s", sanitize_title( $slug ) ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE slug = %s', $table, sanitize_title( $slug ) ) );
 		return $row ? $this->hydrate( $row ) : null;
 	}
 
@@ -53,7 +55,8 @@ class ProductRepository {
 		}
 		global $wpdb;
 		$table = $this->table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE wc_product_id = %d LIMIT 1", $wc_product_id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE wc_product_id = %d LIMIT 1', $table, $wc_product_id ) );
 		return $row ? $this->hydrate( $row ) : null;
 	}
 
@@ -63,7 +66,8 @@ class ProductRepository {
 		}
 		global $wpdb;
 		$table = $this->table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE stripe_price_id = %s LIMIT 1", sanitize_text_field( $stripe_price_id ) ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE stripe_price_id = %s LIMIT 1', $table, sanitize_text_field( $stripe_price_id ) ) );
 		return $row ? $this->hydrate( $row ) : null;
 	}
 
@@ -85,6 +89,7 @@ class ProductRepository {
 		$prepared['created_at'] = current_time( 'mysql', true );
 		$prepared['updated_at'] = current_time( 'mysql', true );
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
 		$ok = $wpdb->insert( $this->table(), $prepared );
 		if ( false === $ok ) {
 			return new \WP_Error( 'kf_db_error', __( 'Could not create product.', 'keyforge' ) );
@@ -119,6 +124,7 @@ class ProductRepository {
 
 		$prepared['updated_at'] = current_time( 'mysql', true );
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$ok = $wpdb->update( $this->table(), $prepared, array( 'id' => $id ) );
 		return false !== $ok ? true : new \WP_Error( 'kf_db_error', __( 'Could not update product.', 'keyforge' ) );
 	}
@@ -134,11 +140,13 @@ class ProductRepository {
 			$update['latest_version'] = sanitize_text_field( $version );
 		}
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return false !== $wpdb->update( $this->table(), $update, array( 'id' => $id ) );
 	}
 
 	public function delete( int $id ): bool {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return false !== $wpdb->delete( $this->table(), array( 'id' => $id ), array( '%d' ) );
 	}
 
@@ -208,8 +216,9 @@ class ProductRepository {
 		$i         = 2;
 
 		while ( true ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 			$found = (int) $wpdb->get_var(
-				$wpdb->prepare( "SELECT id FROM {$table} WHERE slug = %s AND id != %d", $candidate, $exclude_id )
+				$wpdb->prepare( 'SELECT id FROM %i WHERE slug = %s AND id != %d', $table, $candidate, $exclude_id )
 			);
 			if ( 0 === $found ) {
 				return $candidate;

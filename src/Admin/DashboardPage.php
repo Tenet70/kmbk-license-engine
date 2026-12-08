@@ -40,7 +40,6 @@ class DashboardPage {
 		$active_sites   = $this->activations->count_all_active();
 		$api_base       = rest_url( 'keyforge/v1' );
 		$is_pro         = keyforge()->is_pro();
-		$free_limit     = keyforge()->get_license_limit();
 		?>
 		<div class="wrap kf-admin-wrap">
 			<?php
@@ -63,21 +62,11 @@ class DashboardPage {
 				</div>
 				<div class="kf-stat-card">
 					<span class="kf-stat-label"><?php esc_html_e( 'Total Keys Issued', 'keyforge' ); ?></span>
-					<strong>
-						<?php echo esc_html( $free_limit > 0 ? $total_keys . ' / ' . $free_limit : (string) $total_keys ); ?>
-					</strong>
-					<?php if ( $free_limit > 0 ) : ?>
-						<span class="kf-stat-meta"><?php esc_html_e( 'Free edition limit', 'keyforge' ); ?></span>
-					<?php endif; ?>
+					<strong><?php echo esc_html( (string) $total_keys ); ?></strong>
 				</div>
 				<div class="kf-stat-card">
 					<span class="kf-stat-label"><?php esc_html_e( 'Active License Uses', 'keyforge' ); ?></span>
-					<strong>
-						<?php echo esc_html( $free_limit > 0 ? $active_sites . ' / ' . $free_limit : (string) $active_sites ); ?>
-					</strong>
-					<?php if ( $free_limit > 0 ) : ?>
-						<span class="kf-stat-meta"><?php esc_html_e( 'Free edition limit', 'keyforge' ); ?></span>
-					<?php endif; ?>
+					<strong><?php echo esc_html( (string) $active_sites ); ?></strong>
 				</div>
 			</div>
 
@@ -108,7 +97,7 @@ class DashboardPage {
 						<?php if ( $is_pro ) : ?>
 							<li><strong><?php esc_html_e( 'Automate Sales & Updates', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Upload protected .zip releases on each product, connect WooCommerce or Stripe/PayPal webhooks, and place [keyforge_portal] on your customer account page.', 'keyforge' ); ?></li>
 						<?php else : ?>
-							<li><strong><?php esc_html_e( 'Scale with KeyForge Pro', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Upgrade to KeyForge Pro to unlock unlimited licenses and active installs, protected .zip auto-updates, WooCommerce & Stripe/PayPal webhooks, a Customer Self-Service Portal, Bulk Key Generator, REST issuance API, and API Audit Logs.', 'keyforge' ); ?></li>
+							<li><strong><?php esc_html_e( 'Scale with KeyForge Pro', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Add the optional KeyForge Pro extension for protected .zip auto-updates, WooCommerce & Stripe/PayPal webhooks, a Customer Self-Service Portal, Bulk Key Generator, REST issuance API, and API Audit Logs.', 'keyforge' ); ?></li>
 						<?php endif; ?>
 					</ol>
 				</div>
@@ -116,19 +105,9 @@ class DashboardPage {
 
 			<?php if ( ! $is_pro && ! defined( 'KEYFORGE_PRO_VERSION' ) ) : ?>
 				<div class="kf-panel kf-pro-callout" style="margin-top:20px;">
-					<h2><?php esc_html_e( 'Unlock Unlimited Licenses & Automation with KeyForge Pro', 'keyforge' ); ?></h2>
-					<p>
-						<?php
-						printf(
-							/* translators: 1: maximum license keys allowed on Free edition, 2: maximum active license uses allowed on Free edition */
-							esc_html__( 'You are running KeyForge Core (Free — up to %1$d licenses and %2$d active license uses). Install the KeyForge Pro add-on to remove limits and turn your site into a complete software sales and update server:', 'keyforge' ),
-							(int) $free_limit,
-							(int) $free_limit
-						);
-						?>
-					</p>
+					<h2><?php esc_html_e( 'Automate Sales & Updates with KeyForge Pro', 'keyforge' ); ?></h2>
+					<p><?php esc_html_e( 'Install the optional KeyForge Pro add-on to turn your licensing server into a complete automated software sales and update platform:', 'keyforge' ); ?></p>
 					<ul class="kf-pro-features">
-						<li><strong><?php esc_html_e( 'Unlimited Licenses & Active Installs', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Issue and activate unlimited license keys across all your products and customers.', 'keyforge' ); ?></li>
 						<li><strong><?php esc_html_e( 'Protected .zip Auto-Update Server', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Host Pro releases privately and serve 1-click WordPress updates via HMAC-signed URLs.', 'keyforge' ); ?></li>
 						<li><strong><?php esc_html_e( 'WooCommerce & Direct Stripe/PayPal Webhooks', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Auto-generate keys on checkout and auto-revoke on refund or cancellation.', 'keyforge' ); ?></li>
 						<li><strong><?php esc_html_e( 'Customer Self-Service Portal ([keyforge_portal])', 'keyforge' ); ?></strong> — <?php esc_html_e( 'Let buyers copy keys, deactivate old staging domains, and download the latest .zip.', 'keyforge' ); ?></li>

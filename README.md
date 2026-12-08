@@ -4,10 +4,10 @@ Run your own software licensing server directly on any standard **cPanel / PHP W
 
 ## Free Core Features
 
-- **Up to 3 Licenses & 3 Active License Uses (Free Edition):** Issue up to 3 license keys and activate up to 3 active domains across your server (delete unused keys or deactivate sites anytime to test freely). Upgrade to **KeyForge Pro** for unlimited licenses and activations.
-- **Unlimited Products & Feature Entitlements:** Assign tiers (`pro`, `agency`, `lifetime`) and comma-separated feature flags (e.g. `pro, analytics, webhooks`) per product or per license key.
+- **Unlimited Products, Licenses & Activations:** Create unlimited products, issue unlimited license keys, and enforce customizable per-license domain seat limits (`max_sites`) and expiration dates.
+- **Tiers & Feature Entitlements:** Assign tiers (`pro`, `agency`, `lifetime`) and comma-separated feature flags (e.g. `pro, analytics, webhooks`) per product or per license key.
 - **Core REST API (`/wp-json/keyforge/v1/`):**
-  - `POST /activate` — Activate a license on a domain (enforces site seat limits & Free edition cap)
+  - `POST /activate` — Activate a license on a domain (enforces per-license site seat limits)
   - `POST /deactivate` — Free up a seat on a domain
   - `POST /verify` — Validate status, expiration, tier & entitlements
 - **Manual Key Issuance & Email Delivery:** Generate keys inside WP Admin, email them to customers with customizable merge-tag templates, inspect active domains, and revoke or reactivate seats anytime.
@@ -15,9 +15,7 @@ Run your own software licensing server directly on any standard **cPanel / PHP W
 
 ## Extend with KeyForge Pro (`keyforge-pro`)
 
-Install the companion **KeyForge Pro** add-on alongside KeyForge Core to unlock:
-
-- **Unlimited Licenses & Active Installs:** Remove the Free edition 3-license / 3-active-use cap to issue and activate unlimited customer keys.
+Install the companion **KeyForge Pro** add-on alongside KeyForge Core to add:
 
 - **Protected `.zip` Auto-Update Server:** Host Pro releases privately (`wp-content/uploads/keyforge-releases/`) and serve 1-click WordPress updates via `GET /update-check` and 15-minute HMAC-signed `GET /download` URLs.
 - **WooCommerce Integration:** Auto-generate keys on order completion, display keys on Thank You pages and order emails, and auto-revoke on refund or cancellation.

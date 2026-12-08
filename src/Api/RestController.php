@@ -120,20 +120,6 @@ class RestController {
 			return $this->error( 'activation_limit_reached', __( 'Activation limit reached for this license key. Deactivate another site first.', 'keyforge' ), 403 );
 		}
 
-		$free_limit = keyforge()->get_license_limit();
-		if ( ! $existing && $free_limit > 0 && $this->activations->count_all_active() >= $free_limit ) {
-			$this->activations->log( $license->id, 'activate', $domain, $ip, 'free_limit', 'Free edition limit reached' );
-			return $this->error(
-				'free_limit_reached',
-				sprintf(
-					/* translators: %d: maximum active license uses allowed in Free edition */
-					__( 'This KeyForge Free server is limited to %d active license uses. Deactivate an existing site or upgrade to KeyForge Pro for unlimited licenses.', 'keyforge' ),
-					$free_limit
-				),
-				403
-			);
-		}
-
 		$this->activations->activate_domain( $license->id, $domain, $version, $ip );
 		$this->activations->log( $license->id, 'activate', $domain, $ip, 'ok', 'Activated' );
 

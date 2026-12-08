@@ -23,12 +23,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Plugin {
 
-	/**
-	 * Maximum license keys & active license uses allowed in KeyForge Free.
-	 * KeyForge Pro unlocks unlimited licenses and activations.
-	 */
-	public const FREE_LICENSE_LIMIT = 3;
-
 	private static ?Plugin $instance = null;
 	private bool $booted             = false;
 
@@ -89,44 +83,6 @@ final class Plugin {
 	 */
 	public function has_feature( string $feature ): bool {
 		return (bool) apply_filters( 'keyforge_has_feature', false, sanitize_key( $feature ) );
-	}
-
-	/**
-	 * Maximum licenses / active license uses allowed on this installation.
-	 * Returns 0 (unlimited) when KeyForge Pro is active.
-	 */
-	public function get_license_limit(): int {
-		if ( $this->is_pro() ) {
-			return 0;
-		}
-		return max( 1, (int) apply_filters( 'keyforge_free_license_limit', self::FREE_LICENSE_LIMIT ) );
-	}
-
-	/**
-	 * Remaining license key slots available on Free edition, or null when unlimited (Pro).
-	 */
-	public function get_remaining_licenses(): ?int {
-		$limit = $this->get_license_limit();
-		if ( $limit <= 0 ) {
-			return null;
-		}
-		return max( 0, $limit - $this->licenses->count() );
-	}
-
-	/**
-	 * Whether the Free edition license key creation cap has been reached.
-	 */
-	public function is_license_limit_reached(): bool {
-		$limit = $this->get_license_limit();
-		return $limit > 0 && $this->licenses->count() >= $limit;
-	}
-
-	/**
-	 * Whether the Free edition active license use (domain activation) cap has been reached.
-	 */
-	public function is_activation_limit_reached(): bool {
-		$limit = $this->get_license_limit();
-		return $limit > 0 && $this->activations->count_all_active() >= $limit;
 	}
 
 	/**

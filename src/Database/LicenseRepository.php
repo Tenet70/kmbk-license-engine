@@ -153,18 +153,6 @@ class LicenseRepository {
 	public function create( array $data ) {
 		global $wpdb;
 
-		$free_limit = keyforge()->get_license_limit();
-		if ( $free_limit > 0 && $this->count() >= $free_limit ) {
-			return new \WP_Error(
-				'kf_free_limit_reached',
-				sprintf(
-					/* translators: %d: maximum license keys allowed in Free edition */
-					__( 'KeyForge Free is limited to %d license keys. Delete an unused key or upgrade to KeyForge Pro for unlimited licenses.', 'keyforge' ),
-					$free_limit
-				)
-			);
-		}
-
 		$product_id = absint( $data['product_id'] ?? 0 );
 		$product    = $product_id ? keyforge()->products->find( $product_id ) : null;
 		if ( ! $product ) {

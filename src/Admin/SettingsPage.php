@@ -188,8 +188,8 @@ class SettingsPage {
 
 		<?php if ( ! keyforge()->is_pro() && ! defined( 'KEYFORGE_PRO_VERSION' ) ) : ?>
 			<div class="kf-panel kf-pro-callout" style="margin-top:20px;">
-				<h3><?php esc_html_e( 'Need Unlimited Licenses, Checkout Automation & Auto-Updates?', 'keyforge' ); ?></h3>
-				<p><?php esc_html_e( 'KeyForge Free includes up to 3 license keys and 3 active license uses. Install the KeyForge Pro add-on to unlock unlimited licenses & active installs, WooCommerce integration, direct Stripe & PayPal webhooks, protected .zip release updates, the [keyforge_portal] customer self-service page, API Secret Key issuance, bulk key generation, and API audit logs.', 'keyforge' ); ?></p>
+				<h3><?php esc_html_e( 'Need Checkout Automation, Customer Portal & Auto-Updates?', 'keyforge' ); ?></h3>
+				<p><?php esc_html_e( 'Install the optional KeyForge Pro add-on for WooCommerce integration, direct Stripe & PayPal webhooks, protected .zip release updates, the [keyforge_portal] customer self-service page, API Secret Key issuance, bulk key generation, and API audit logs.', 'keyforge' ); ?></p>
 			</div>
 		<?php endif; ?>
 		<?php

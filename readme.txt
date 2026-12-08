@@ -16,10 +16,10 @@ Run your own software licensing server directly on any standard PHP hosting setu
 
 = Free Core Features =
 
-* **Up to 3 Licenses & 3 Active License Uses:** Issue up to 3 license keys and activate up to 3 active domains across your server (delete unused keys or deactivate sites anytime to test freely).
-* **Unlimited Products & Feature Entitlements:** Assign tiers (`pro`, `agency`, `lifetime`) and comma-separated feature flags (e.g., `pro, analytics, webhooks`) per product or per license key.
+* **Unlimited Products, Licenses & Activations:** Create unlimited products, issue unlimited license keys, and configure customizable per-license domain seat limits and expiration dates.
+* **Tiers & Feature Entitlements:** Assign tiers (`pro`, `agency`, `lifetime`) and comma-separated feature flags (e.g., `pro, analytics, webhooks`) per product or per license key.
 * **Core REST API (`/wp-json/keyforge/v1/`):**
-  * `POST /activate` — Activate a license on a domain (enforces site seat limits and Free edition cap)
+  * `POST /activate` — Activate a license on a domain (enforces per-license site seat limits)
   * `POST /deactivate` — Free up a seat on a domain
   * `POST /verify` — Validate status, expiration, tier, and entitlements
 * **Manual Key Issuance & Email Delivery:** Generate keys inside Admin, email them to customers with customizable merge-tag templates, inspect active domains, and revoke or reactivate seats anytime.
@@ -27,7 +27,7 @@ Run your own software licensing server directly on any standard PHP hosting setu
 
 = Extend with KeyForge Pro =
 
-Install the companion KeyForge Pro add-on alongside KeyForge Core to unlock unlimited licenses and active installs, protected `.zip` release hosting, WooCommerce integration, direct Stripe and PayPal webhooks, a `[keyforge_portal]` customer self-service page, bulk key generation with CSV export, programmatic key issuance, and API activity audit logs.
+Install the companion KeyForge Pro add-on alongside KeyForge Core to add protected `.zip` release hosting, WooCommerce integration, direct Stripe and PayPal webhooks, a `[keyforge_portal]` customer self-service page, bulk key generation with CSV export, programmatic key issuance, and API activity audit logs.
 
 == Installation ==
 
@@ -39,9 +39,9 @@ Install the companion KeyForge Pro add-on alongside KeyForge Core to unlock unli
 
 == Frequently Asked Questions ==
 
-= What are the limits of KeyForge Free? =
+= Are there any limits on products or license keys in KeyForge Free? =
 
-KeyForge Free supports unlimited products, up to 3 license keys, and up to 3 active domain activations simultaneously. You can deactivate domains or delete unused keys anytime.
+No. KeyForge Free supports unlimited products, unlimited license keys, and unlimited domain activations (with optional per-license seat limits that you configure per key or product).
 
 = Can I use the Client SDK in commercial plugins? =
 

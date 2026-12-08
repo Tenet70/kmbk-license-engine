@@ -16,6 +16,7 @@
  *   if ( $license->has_feature( 'webhooks' ) ) { ... }
  *
  * @package KeyForge\SDK
+ * @license MIT (SPDX-License-Identifier: MIT)
  */
 
 declare(strict_types=1);

@@ -32,3 +32,7 @@ Install the companion **KeyForge Pro** add-on alongside KeyForge Core to unlock:
 2. Go to **KeyForge → Products → Add New Product** (e.g. `My Plugin Pro`, slug `my-plugin-pro`) and set your default tier, seat limit, and feature flags.
 3. Copy `sdk/KeyForgeClient.php` into your distributed plugin and wire up `$license->is_pro()` / `$license->render_license_form()`.
 4. Generate keys under **KeyForge → Licenses**, or install **KeyForge Pro** to automate checkout delivery, updates, and customer self-service.
+
+## License
+
+KeyForge Free is open-source software licensed under the [GNU General Public License v2.0 or later](LICENSE) (`GPL-2.0-or-later`). The drop-in client SDK ([`sdk/KeyForgeClient.php`](sdk/KeyForgeClient.php)) is additionally licensed under the **MIT License** so you can embed it in both open-source and commercial projects.

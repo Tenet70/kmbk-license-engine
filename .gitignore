@@ -1,0 +1,18 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Build / package artifacts
+*.zip
+*.tar.gz
+
+# Environment & local config
+.env
+.env.local
+node_modules/
+vendor/

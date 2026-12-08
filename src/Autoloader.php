@@ -1,13 +1,13 @@
 <?php
 /**
- * Zero-dependency PSR-4 autoloader for KeyForge.
+ * Zero-dependency PSR-4 autoloader for KMBK License Engine.
  *
- * @package KeyForge
+ * @package KMBKLicenseEngine
  */
 
 declare(strict_types=1);
 
-namespace KeyForge;
+namespace KMBKLicenseEngine;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Autoloader {
 
-	private const PREFIX = 'KeyForge\\';
+	private const PREFIX = 'KMBKLicenseEngine\\';
 
 	public static function register(): void {
 		spl_autoload_register( array( self::class, 'autoload' ) );
@@ -27,7 +27,7 @@ final class Autoloader {
 		}
 
 		$relative = substr( $class, strlen( self::PREFIX ) );
-		$file     = KEYFORGE_PATH . 'src/' . str_replace( '\\', '/', $relative ) . '.php';
+		$file     = KMBK_LICENSE_ENGINE_PATH . 'src/' . str_replace( '\\', '/', $relative ) . '.php';
 
 		if ( file_exists( $file ) ) {
 			require_once $file;

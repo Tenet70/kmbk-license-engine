@@ -1,8 +1,8 @@
 <?php
 /**
- * Optional clean uninstall for KeyForge.
+ * Optional clean uninstall for KMBK License Engine.
  *
- * @package KeyForge
+ * @package KMBKLicenseEngine
  */
 
 declare(strict_types=1);
@@ -11,25 +11,25 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-$keyforge_settings = get_option( 'keyforge_settings', array() );
-if ( empty( $keyforge_settings['delete_data_on_uninstall'] ) ) {
+$kmbk_license_engine_settings = get_option( 'kmbk_license_engine_settings', array() );
+if ( empty( $kmbk_license_engine_settings['delete_data_on_uninstall'] ) ) {
 	return;
 }
 
 global $wpdb;
 
-$keyforge_tables = array(
-	$wpdb->prefix . 'kf_logs',
-	$wpdb->prefix . 'kf_activations',
-	$wpdb->prefix . 'kf_licenses',
-	$wpdb->prefix . 'kf_products',
+$kmbk_license_engine_tables = array(
+	$wpdb->prefix . 'kmbkle_logs',
+	$wpdb->prefix . 'kmbkle_activations',
+	$wpdb->prefix . 'kmbkle_licenses',
+	$wpdb->prefix . 'kmbkle_products',
 );
 
-foreach ( $keyforge_tables as $keyforge_table ) {
+foreach ( $kmbk_license_engine_tables as $kmbk_license_engine_table ) {
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Removing custom plugin tables during uninstall.
-	$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $keyforge_table ) );
+	$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $kmbk_license_engine_table ) );
 }
 
-delete_option( 'keyforge_settings' );
-delete_option( 'keyforge_db_version' );
-delete_option( 'keyforge_version' );
+delete_option( 'kmbk_license_engine_settings' );
+delete_option( 'kmbk_license_engine_db_version' );
+delete_option( 'kmbk_license_engine_version' );

@@ -1,21 +1,21 @@
 <?php
 /**
- * KeyForge Service Container & Bootstrapper (Free Core).
+ * KMBK License Engine Service Container & Bootstrapper (Free Core).
  *
- * @package KeyForge
+ * @package KMBKLicenseEngine
  */
 
 declare(strict_types=1);
 
-namespace KeyForge;
+namespace KMBKLicenseEngine;
 
-use KeyForge\Admin\AdminMenu;
-use KeyForge\Api\RestController;
-use KeyForge\Database\ActivationRepository;
-use KeyForge\Database\LicenseRepository;
-use KeyForge\Database\ProductRepository;
-use KeyForge\Database\Schema;
-use KeyForge\Emails\LicenseMailer;
+use KMBKLicenseEngine\Admin\AdminMenu;
+use KMBKLicenseEngine\Api\RestController;
+use KMBKLicenseEngine\Database\ActivationRepository;
+use KMBKLicenseEngine\Database\LicenseRepository;
+use KMBKLicenseEngine\Database\ProductRepository;
+use KMBKLicenseEngine\Database\Schema;
+use KMBKLicenseEngine\Emails\LicenseMailer;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -46,9 +46,9 @@ final class Plugin {
 		}
 		$this->booted = true;
 
-		if ( get_option( 'keyforge_db_version' ) !== KEYFORGE_DB_VERSION ) {
+		if ( get_option( 'kmbk_license_engine_db_version' ) !== KMBK_LICENSE_ENGINE_DB_VERSION ) {
 			Schema::create_tables();
-			update_option( 'keyforge_db_version', KEYFORGE_DB_VERSION );
+			update_option( 'kmbk_license_engine_db_version', KMBK_LICENSE_ENGINE_DB_VERSION );
 		}
 
 		$this->products    = new ProductRepository();
@@ -57,8 +57,8 @@ final class Plugin {
 		$this->mailer      = new LicenseMailer( $this->products );
 
 		// Daily maintenance: expire overdue licenses & prune old logs (>90 days).
-		add_action( 'keyforge_daily_maintenance', array( $this->licenses, 'expire_overdue' ) );
-		add_action( 'keyforge_daily_maintenance', array( $this->activations, 'prune_old_logs' ) );
+		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->licenses, 'expire_overdue' ) );
+		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->activations, 'prune_old_logs' ) );
 
 		// Core REST API endpoints (/activate, /deactivate, /verify).
 		( new RestController( $this->products, $this->licenses, $this->activations ) )->register_hooks();
@@ -68,21 +68,21 @@ final class Plugin {
 			( new AdminMenu( $this->products, $this->licenses, $this->activations, $this->mailer ) )->register_hooks();
 		}
 
-		do_action( 'keyforge_loaded', $this );
+		do_action( 'kmbk_license_engine_loaded', $this );
 	}
 
 	/**
-	 * Whether KeyForge Pro add-on is installed and holding an active license.
+	 * Whether KMBK License Engine Pro add-on is installed and holding an active license.
 	 */
 	public function is_pro(): bool {
-		return (bool) apply_filters( 'keyforge_is_pro_active', false );
+		return (bool) apply_filters( 'kmbk_license_engine_is_pro_active', false );
 	}
 
 	/**
 	 * Check whether a specific Pro feature module is unlocked.
 	 */
 	public function has_feature( string $feature ): bool {
-		return (bool) apply_filters( 'keyforge_has_feature', false, sanitize_key( $feature ) );
+		return (bool) apply_filters( 'kmbk_license_engine_has_feature', false, sanitize_key( $feature ) );
 	}
 
 	/**
@@ -93,7 +93,7 @@ final class Plugin {
 	 * @return mixed
 	 */
 	public function get_setting( string $key, $default = '' ) {
-		$settings = get_option( 'keyforge_settings', array() );
+		$settings = get_option( 'kmbk_license_engine_settings', array() );
 		return ( is_array( $settings ) && array_key_exists( $key, $settings ) ) ? $settings[ $key ] : $default;
 	}
 

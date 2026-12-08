@@ -2,12 +2,12 @@
 /**
  * Repository for Software License Keys.
  *
- * @package KeyForge\Database
+ * @package KMBKLicenseEngine\Database
  */
 
 declare(strict_types=1);
 
-namespace KeyForge\Database;
+namespace KMBKLicenseEngine\Database;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -17,15 +17,15 @@ class LicenseRepository {
 
 	private function table(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'kf_licenses';
+		return $wpdb->prefix . 'kmbkle_licenses';
 	}
 
 	/**
 	 * Generate a cryptographically random formatted key: PREFIX-XXXX-XXXX-XXXX-XXXX
 	 */
-	public static function generate_key( string $prefix = 'KF' ): string {
+	public static function generate_key( string $prefix = 'KMBK' ): string {
 		$alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Unambiguous chars (no 0/O/1/I).
-		$prefix   = strtoupper( preg_replace( '/[^A-Z0-9]/', '', $prefix ) ) ?: 'KF';
+		$prefix   = strtoupper( preg_replace( '/[^A-Z0-9]/', '', $prefix ) ) ?: 'KMBK';
 		$segments = array( substr( $prefix, 0, 12 ) );
 
 		for ( $s = 0; $s < 4; $s++ ) {
@@ -154,12 +154,12 @@ class LicenseRepository {
 		global $wpdb;
 
 		$product_id = absint( $data['product_id'] ?? 0 );
-		$product    = $product_id ? keyforge()->products->find( $product_id ) : null;
+		$product    = $product_id ? kmbk_license_engine()->products->find( $product_id ) : null;
 		if ( ! $product ) {
-			return new \WP_Error( 'kf_invalid_product', __( 'A valid product is required to issue a license.', 'keyforge' ) );
+			return new \WP_Error( 'kmbkle_invalid_product', __( 'A valid product is required to issue a license.', 'kmbk-license-engine' ) );
 		}
 
-		$prefix = (string) ( $data['key_prefix'] ?? $product->key_prefix ?: keyforge()->get_setting( 'key_prefix', 'KF' ) );
+		$prefix = (string) ( $data['key_prefix'] ?? $product->key_prefix ?: kmbk_license_engine()->get_setting( 'key_prefix', 'KMBK' ) );
 		$key    = ! empty( $data['license_key'] ) ? strtoupper( sanitize_text_field( (string) $data['license_key'] ) ) : self::generate_key( $prefix );
 
 		while ( $this->find_by_key( $key ) ) {
@@ -215,11 +215,11 @@ class LicenseRepository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
 		$ok = $wpdb->insert( $this->table(), $insert );
 		if ( false === $ok ) {
-			return new \WP_Error( 'kf_db_error', __( 'Could not create license key.', 'keyforge' ) );
+			return new \WP_Error( 'kmbkle_db_error', __( 'Could not create license key.', 'kmbk-license-engine' ) );
 		}
 
 		$license = $this->find( (int) $wpdb->insert_id );
-		do_action( 'keyforge_license_created', $license );
+		do_action( 'kmbk_license_engine_license_created', $license );
 
 		return $license;
 	}
@@ -259,7 +259,7 @@ class LicenseRepository {
 
 	public function delete( int $id ): bool {
 		global $wpdb;
-		keyforge()->activations->delete_for_license( $id );
+		kmbk_license_engine()->activations->delete_for_license( $id );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return false !== $wpdb->delete( $this->table(), array( 'id' => $id ), array( '%d' ) );
 	}

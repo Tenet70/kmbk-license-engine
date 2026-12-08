@@ -1,18 +1,18 @@
 <?php
 /**
- * KeyForge WP Admin Menu, Assets & Branded Banner.
+ * KMBK License Engine WP Admin Menu, Assets & Branded Banner.
  *
- * @package KeyForge\Admin
+ * @package KMBKLicenseEngine\Admin
  */
 
 declare(strict_types=1);
 
-namespace KeyForge\Admin;
+namespace KMBKLicenseEngine\Admin;
 
-use KeyForge\Database\ActivationRepository;
-use KeyForge\Database\LicenseRepository;
-use KeyForge\Database\ProductRepository;
-use KeyForge\Emails\LicenseMailer;
+use KMBKLicenseEngine\Database\ActivationRepository;
+use KMBKLicenseEngine\Database\LicenseRepository;
+use KMBKLicenseEngine\Database\ProductRepository;
+use KMBKLicenseEngine\Emails\LicenseMailer;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -46,46 +46,46 @@ class AdminMenu {
 	}
 
 	public function enqueue_assets( string $hook_suffix ): void {
-		if ( false === strpos( $hook_suffix, 'keyforge' ) ) {
+		if ( false === strpos( $hook_suffix, 'kmbk-license-engine' ) ) {
 			return;
 		}
-		wp_enqueue_style( 'keyforge-admin', KEYFORGE_URL . 'assets/css/admin.css', array(), KEYFORGE_VERSION );
-		wp_enqueue_script( 'keyforge-admin', KEYFORGE_URL . 'assets/js/admin.js', array(), KEYFORGE_VERSION, true );
+		wp_enqueue_style( 'kmbk-license-engine-admin', KMBK_LICENSE_ENGINE_URL . 'assets/css/admin.css', array(), KMBK_LICENSE_ENGINE_VERSION );
+		wp_enqueue_script( 'kmbk-license-engine-admin', KMBK_LICENSE_ENGINE_URL . 'assets/js/admin.js', array(), KMBK_LICENSE_ENGINE_VERSION, true );
 	}
 
 	public function register_menus(): void {
 		add_menu_page(
-			__( 'KeyForge Licensing', 'keyforge' ),
-			__( 'KeyForge', 'keyforge' ),
+			__( 'KMBK License Engine Licensing', 'kmbk-license-engine' ),
+			__( 'KMBK License Engine', 'kmbk-license-engine' ),
 			'manage_options',
-			'keyforge',
+			'kmbk-license-engine',
 			array( $this->dashboard, 'render' ),
 			'dashicons-admin-network',
 			59
 		);
 
-		add_submenu_page( 'keyforge', __( 'Dashboard', 'keyforge' ), __( 'Dashboard', 'keyforge' ), 'manage_options', 'keyforge', array( $this->dashboard, 'render' ) );
-		add_submenu_page( 'keyforge', __( 'Products', 'keyforge' ), __( 'Products', 'keyforge' ), 'manage_options', 'keyforge-products', array( $this->products_page, 'render' ) );
-		add_submenu_page( 'keyforge', __( 'License Keys', 'keyforge' ), __( 'Licenses', 'keyforge' ), 'manage_options', 'keyforge-licenses', array( $this->licenses_page, 'render' ) );
+		add_submenu_page( 'kmbk-license-engine', __( 'Dashboard', 'kmbk-license-engine' ), __( 'Dashboard', 'kmbk-license-engine' ), 'manage_options', 'kmbk-license-engine', array( $this->dashboard, 'render' ) );
+		add_submenu_page( 'kmbk-license-engine', __( 'Products', 'kmbk-license-engine' ), __( 'Products', 'kmbk-license-engine' ), 'manage_options', 'kmbk-license-engine-products', array( $this->products_page, 'render' ) );
+		add_submenu_page( 'kmbk-license-engine', __( 'License Keys', 'kmbk-license-engine' ), __( 'Licenses', 'kmbk-license-engine' ), 'manage_options', 'kmbk-license-engine-licenses', array( $this->licenses_page, 'render' ) );
 
 		/**
-		 * Allow KeyForge Pro and extensions to register additional submenus (e.g., API Logs).
+		 * Allow KMBK License Engine Pro and extensions to register additional submenus (e.g., API Logs).
 		 */
-		do_action( 'keyforge_register_submenus', $this );
+		do_action( 'kmbk_license_engine_register_submenus', $this );
 
-		add_submenu_page( 'keyforge', __( 'Settings', 'keyforge' ), __( 'Settings', 'keyforge' ), 'manage_options', 'keyforge-settings', array( $this->settings_page, 'render' ) );
+		add_submenu_page( 'kmbk-license-engine', __( 'Settings', 'kmbk-license-engine' ), __( 'Settings', 'kmbk-license-engine' ), 'manage_options', 'kmbk-license-engine-settings', array( $this->settings_page, 'render' ) );
 	}
 
 	/**
-	 * Render sleek KeyForge header banner across plugin admin pages.
+	 * Render sleek KMBK License Engine header banner across plugin admin pages.
 	 */
 	public static function render_header( string $title, string $subtitle = '' ): void {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$current = sanitize_key( (string) wp_unslash( $_GET['page'] ?? 'keyforge' ) );
+		$current = sanitize_key( (string) wp_unslash( $_GET['page'] ?? 'kmbk-license-engine' ) );
 		$nav     = array(
-			'keyforge'          => __( 'Dashboard', 'keyforge' ),
-			'keyforge-products' => __( 'Products', 'keyforge' ),
-			'keyforge-licenses' => __( 'Licenses', 'keyforge' ),
+			'kmbk-license-engine'          => __( 'Dashboard', 'kmbk-license-engine' ),
+			'kmbk-license-engine-products' => __( 'Products', 'kmbk-license-engine' ),
+			'kmbk-license-engine-licenses' => __( 'Licenses', 'kmbk-license-engine' ),
 		);
 
 		/**
@@ -93,27 +93,27 @@ class AdminMenu {
 		 *
 		 * @param array<string, string> $nav Map of page slug => label.
 		 */
-		$nav = (array) apply_filters( 'keyforge_admin_nav_items', $nav );
+		$nav = (array) apply_filters( 'kmbk_license_engine_admin_nav_items', $nav );
 
-		$nav['keyforge-settings'] = __( 'Settings', 'keyforge' );
+		$nav['kmbk-license-engine-settings'] = __( 'Settings', 'kmbk-license-engine' );
 		?>
-		<div class="kf-banner">
+		<div class="kmbkle-banner">
 			<div>
-				<div class="kf-eyebrow">
-					KEYFORGE
-					<span class="kf-pill">v<?php echo esc_html( KEYFORGE_VERSION ); ?></span>
-					<?php if ( keyforge()->is_pro() ) : ?>
-						<span class="kf-pro-pill">PRO</span>
+				<div class="kmbkle-eyebrow">
+					KMBK_LICENSE_ENGINE
+					<span class="kmbkle-pill">v<?php echo esc_html( KMBK_LICENSE_ENGINE_VERSION ); ?></span>
+					<?php if ( kmbk_license_engine()->is_pro() ) : ?>
+						<span class="kmbkle-pro-pill">PRO</span>
 					<?php endif; ?>
 				</div>
 				<h1><?php echo esc_html( $title ); ?></h1>
 				<?php if ( '' !== $subtitle ) : ?>
-					<p class="kf-subtitle"><?php echo esc_html( $subtitle ); ?></p>
+					<p class="kmbkle-subtitle"><?php echo esc_html( $subtitle ); ?></p>
 				<?php endif; ?>
 			</div>
-			<nav class="kf-nav">
+			<nav class="kmbkle-nav">
 				<?php foreach ( $nav as $slug => $label ) : ?>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $slug ) ); ?>" class="kf-nav-link <?php echo $current === $slug ? 'is-active' : ''; ?>">
+					<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $slug ) ); ?>" class="kmbkle-nav-link <?php echo $current === $slug ? 'is-active' : ''; ?>">
 						<?php echo esc_html( $label ); ?>
 					</a>
 				<?php endforeach; ?>

@@ -1,11 +1,11 @@
 <?php
 /**
- * KeyForge Drop-In Client SDK for WordPress Plugins (Free/Pro Feature Gating & License Activation).
+ * KMBK License Engine Drop-In Client SDK for WordPress Plugins (Free/Pro Feature Gating & License Activation).
  *
  * Copy this single file into any WordPress plugin you distribute and instantiate it:
  *
- *   require_once __DIR__ . '/KeyForgeClient.php';
- *   $license = new KeyForgeClient( array(
+ *   require_once __DIR__ . '/KMBKLicenseEngineClient.php';
+ *   $license = new KMBKLicenseEngineClient( array(
  *       'server_url' => 'https://your-license-server.com/',
  *       'product'    => 'my-plugin-pro',
  *       'version'    => '1.0.0',
@@ -14,7 +14,7 @@
  *   if ( $license->is_pro() ) { ... }
  *   if ( $license->has_feature( 'webhooks' ) ) { ... }
  *
- * @package KeyForge\SDK
+ * @package KMBKLicenseEngine\SDK
  * @license MIT (SPDX-License-Identifier: MIT)
  */
 
@@ -24,9 +24,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-if ( ! class_exists( 'KeyForgeClient' ) ) :
+if ( ! class_exists( 'KMBKLicenseEngineClient' ) ) :
 
-class KeyForgeClient {
+class KMBKLicenseEngineClient {
 
 	private string $server_url;
 	private string $product;
@@ -41,8 +41,8 @@ class KeyForgeClient {
 		$this->server_url = trailingslashit( (string) ( $config['server_url'] ?? '' ) );
 		$this->product    = sanitize_title( (string) ( $config['product'] ?? '' ) );
 		$this->version    = (string) ( $config['version'] ?? '1.0.0' );
-		$this->option_key = 'keyforge_license_' . $this->product;
-		$this->cache_key  = 'keyforge_cache_' . $this->product;
+		$this->option_key = 'kmbk_license_engine_license_' . $this->product;
+		$this->cache_key  = 'kmbk_license_engine_cache_' . $this->product;
 	}
 
 	/**
@@ -69,7 +69,7 @@ class KeyForgeClient {
 		if ( empty( $response['valid'] ) ) {
 			return new \WP_Error(
 				(string) ( $response['code'] ?? 'invalid' ),
-				(string) ( $response['message'] ?? __( 'License activation failed.', 'keyforge' ) )
+				(string) ( $response['message'] ?? __( 'License activation failed.', 'kmbk-license-engine' ) )
 			);
 		}
 
@@ -194,19 +194,19 @@ class KeyForgeClient {
 		$error  = '';
 
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
-		if ( 'POST' === $request_method && ! empty( $_POST['kf_sdk_nonce'] ) ) {
-			if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kf_sdk_nonce'] ) ), 'kf_sdk_' . $this->product ) ) {
-				if ( isset( $_POST['kf_sdk_activate'] ) ) {
-					$submitted_key = isset( $_POST['kf_sdk_key'] ) ? sanitize_text_field( wp_unslash( $_POST['kf_sdk_key'] ) ) : '';
+		if ( 'POST' === $request_method && ! empty( $_POST['kmbkle_sdk_nonce'] ) ) {
+			if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kmbkle_sdk_nonce'] ) ), 'kmbkle_sdk_' . $this->product ) ) {
+				if ( isset( $_POST['kmbkle_sdk_activate'] ) ) {
+					$submitted_key = isset( $_POST['kmbkle_sdk_key'] ) ? sanitize_text_field( wp_unslash( $_POST['kmbkle_sdk_key'] ) ) : '';
 					$res           = $this->activate( $submitted_key );
 					if ( is_wp_error( $res ) ) {
 						$error = $res->get_error_message();
 					} else {
-						$notice = __( 'Pro license activated successfully!', 'keyforge' );
+						$notice = __( 'Pro license activated successfully!', 'kmbk-license-engine' );
 					}
-				} elseif ( isset( $_POST['kf_sdk_deactivate'] ) ) {
+				} elseif ( isset( $_POST['kmbkle_sdk_deactivate'] ) ) {
 					$this->deactivate();
-					$notice = __( 'License deactivated for this site.', 'keyforge' );
+					$notice = __( 'License deactivated for this site.', 'kmbk-license-engine' );
 				}
 			}
 		}
@@ -217,7 +217,7 @@ class KeyForgeClient {
 		$key    = (string) ( $state['license_key'] ?? '' );
 		?>
 		<div style="background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:18px 20px;max-width:620px;">
-			<h3 style="margin-top:0;"><?php esc_html_e( 'Pro License Key', 'keyforge' ); ?></h3>
+			<h3 style="margin-top:0;"><?php esc_html_e( 'Pro License Key', 'kmbk-license-engine' ); ?></h3>
 			<?php if ( '' !== $notice ) : ?>
 				<div class="notice notice-success inline"><p><?php echo esc_html( $notice ); ?></p></div>
 			<?php endif; ?>
@@ -226,13 +226,13 @@ class KeyForgeClient {
 			<?php endif; ?>
 
 			<form method="post">
-				<?php wp_nonce_field( 'kf_sdk_' . $this->product, 'kf_sdk_nonce' ); ?>
+				<?php wp_nonce_field( 'kmbkle_sdk_' . $this->product, 'kmbkle_sdk_nonce' ); ?>
 				<p>
-					<input type="text" name="kf_sdk_key" value="<?php echo esc_attr( $key ); ?>" class="regular-text" placeholder="XX-XXXX-XXXX-XXXX-XXXX" <?php echo $active ? 'readonly' : ''; ?> />
+					<input type="text" name="kmbkle_sdk_key" value="<?php echo esc_attr( $key ); ?>" class="regular-text" placeholder="XX-XXXX-XXXX-XXXX-XXXX" <?php echo $active ? 'readonly' : ''; ?> />
 					<?php if ( $active ) : ?>
-						<button type="submit" name="kf_sdk_deactivate" value="1" class="button"><?php esc_html_e( 'Deactivate', 'keyforge' ); ?></button>
+						<button type="submit" name="kmbkle_sdk_deactivate" value="1" class="button"><?php esc_html_e( 'Deactivate', 'kmbk-license-engine' ); ?></button>
 					<?php else : ?>
-						<button type="submit" name="kf_sdk_activate" value="1" class="button button-primary"><?php esc_html_e( 'Activate License', 'keyforge' ); ?></button>
+						<button type="submit" name="kmbkle_sdk_activate" value="1" class="button button-primary"><?php esc_html_e( 'Activate License', 'kmbk-license-engine' ); ?></button>
 					<?php endif; ?>
 				</p>
 				<p class="description">
@@ -240,12 +240,12 @@ class KeyForgeClient {
 					if ( $active ) {
 						printf(
 							/* translators: 1: tier, 2: expires */
-							esc_html__( 'Status: Active (%1$s) — Expires: %2$s', 'keyforge' ),
+							esc_html__( 'Status: Active (%1$s) — Expires: %2$s', 'kmbk-license-engine' ),
 							esc_html( strtoupper( (string) ( $status['tier'] ?? 'PRO' ) ) ),
-							! empty( $status['expires_at'] ) ? esc_html( (string) $status['expires_at'] ) : esc_html__( 'Lifetime', 'keyforge' )
+							! empty( $status['expires_at'] ) ? esc_html( (string) $status['expires_at'] ) : esc_html__( 'Lifetime', 'kmbk-license-engine' )
 						);
 					} else {
-						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features.', 'keyforge' );
+						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features.', 'kmbk-license-engine' );
 					}
 					?>
 				</p>
@@ -260,7 +260,7 @@ class KeyForgeClient {
 	 */
 	private function api_post( string $endpoint, array $body ) {
 		$response = wp_remote_post(
-			$this->server_url . 'wp-json/keyforge/v1/' . ltrim( $endpoint, '/' ),
+			$this->server_url . 'wp-json/kmbk-license-engine/v1/' . ltrim( $endpoint, '/' ),
 			array(
 				'timeout' => 15,
 				'headers' => array( 'Content-Type' => 'application/json' ),
@@ -273,7 +273,7 @@ class KeyForgeClient {
 		}
 
 		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-		return is_array( $decoded ) ? $decoded : new \WP_Error( 'kf_bad_json', __( 'Invalid response from licensing server.', 'keyforge' ) );
+		return is_array( $decoded ) ? $decoded : new \WP_Error( 'kmbkle_bad_json', __( 'Invalid response from licensing server.', 'kmbk-license-engine' ) );
 	}
 
 	/**

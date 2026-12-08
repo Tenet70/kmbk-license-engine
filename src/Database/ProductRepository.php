@@ -2,12 +2,12 @@
 /**
  * Repository for Licensed Software Products (WP Plugins, Themes, PHP Apps).
  *
- * @package KeyForge\Database
+ * @package KMBKLicenseEngine\Database
  */
 
 declare(strict_types=1);
 
-namespace KeyForge\Database;
+namespace KMBKLicenseEngine\Database;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -17,7 +17,7 @@ class ProductRepository {
 
 	private function table(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'kf_products';
+		return $wpdb->prefix . 'kmbkle_products';
 	}
 
 	/**
@@ -92,7 +92,7 @@ class ProductRepository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
 		$ok = $wpdb->insert( $this->table(), $prepared );
 		if ( false === $ok ) {
-			return new \WP_Error( 'kf_db_error', __( 'Could not create product.', 'keyforge' ) );
+			return new \WP_Error( 'kmbkle_db_error', __( 'Could not create product.', 'kmbk-license-engine' ) );
 		}
 
 		return (int) $wpdb->insert_id;
@@ -110,7 +110,7 @@ class ProductRepository {
 
 		$existing = $this->find( $id );
 		if ( ! $existing ) {
-			return new \WP_Error( 'kf_not_found', __( 'Product not found.', 'keyforge' ) );
+			return new \WP_Error( 'kmbkle_not_found', __( 'Product not found.', 'kmbk-license-engine' ) );
 		}
 
 		$prepared = $this->sanitize( $data, $existing );
@@ -126,7 +126,7 @@ class ProductRepository {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		$ok = $wpdb->update( $this->table(), $prepared, array( 'id' => $id ) );
-		return false !== $ok ? true : new \WP_Error( 'kf_db_error', __( 'Could not update product.', 'keyforge' ) );
+		return false !== $ok ? true : new \WP_Error( 'kmbkle_db_error', __( 'Could not update product.', 'kmbk-license-engine' ) );
 	}
 
 	public function update_release_file( int $id, string $filename, string $version = '' ): bool {
@@ -158,7 +158,7 @@ class ProductRepository {
 	private function sanitize( array $data, ?object $existing = null ) {
 		$name = sanitize_text_field( (string) ( $data['name'] ?? ( $existing ? $existing->name : '' ) ) );
 		if ( '' === $name ) {
-			return new \WP_Error( 'kf_missing_name', __( 'Product name is required.', 'keyforge' ) );
+			return new \WP_Error( 'kmbkle_missing_name', __( 'Product name is required.', 'kmbk-license-engine' ) );
 		}
 
 		$slug = sanitize_title( (string) ( ! empty( $data['slug'] ) ? $data['slug'] : ( $existing ? $existing->slug : $name ) ) );
@@ -174,9 +174,9 @@ class ProductRepository {
 			$entitlements = $existing->entitlements;
 		}
 
-		$prefix = strtoupper( preg_replace( '/[^A-Z0-9]/', '', (string) ( $data['key_prefix'] ?? ( $existing ? $existing->key_prefix : 'KF' ) ) ) );
+		$prefix = strtoupper( preg_replace( '/[^A-Z0-9]/', '', (string) ( $data['key_prefix'] ?? ( $existing ? $existing->key_prefix : 'KMBK' ) ) ) );
 		if ( '' === $prefix ) {
-			$prefix = 'KF';
+			$prefix = 'KMBK';
 		}
 
 		return array(

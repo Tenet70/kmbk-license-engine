@@ -1,13 +1,13 @@
 <?php
 /**
- * KeyForge Database Schema (4 custom tables via dbDelta).
+ * KMBK License Engine Database Schema (4 custom tables via dbDelta).
  *
- * @package KeyForge\Database
+ * @package KMBKLicenseEngine\Database
  */
 
 declare(strict_types=1);
 
-namespace KeyForge\Database;
+namespace KMBKLicenseEngine\Database;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -21,16 +21,16 @@ final class Schema {
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		$charset = $wpdb->get_charset_collate();
 
-		$products    = $wpdb->prefix . 'kf_products';
-		$licenses    = $wpdb->prefix . 'kf_licenses';
-		$activations = $wpdb->prefix . 'kf_activations';
-		$logs        = $wpdb->prefix . 'kf_logs';
+		$products    = $wpdb->prefix . 'kmbkle_products';
+		$licenses    = $wpdb->prefix . 'kmbkle_licenses';
+		$activations = $wpdb->prefix . 'kmbkle_activations';
+		$logs        = $wpdb->prefix . 'kmbkle_logs';
 
 		$sql_products = "CREATE TABLE {$products} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			slug varchar(100) NOT NULL,
 			name varchar(190) NOT NULL,
-			key_prefix varchar(20) NOT NULL DEFAULT 'KF',
+			key_prefix varchar(20) NOT NULL DEFAULT 'KMBK',
 			default_tier varchar(40) NOT NULL DEFAULT 'pro',
 			default_max_sites int(11) unsigned NOT NULL DEFAULT 1,
 			default_validity_days int(11) unsigned NOT NULL DEFAULT 365,

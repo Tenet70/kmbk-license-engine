@@ -2,12 +2,12 @@
 /**
  * Lightweight Transient-Based Rate Limiter for Public API Endpoints.
  *
- * @package KeyForge\Api
+ * @package KMBKLicenseEngine\Api
  */
 
 declare(strict_types=1);
 
-namespace KeyForge\Api;
+namespace KMBKLicenseEngine\Api;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -23,8 +23,8 @@ class RateLimiter {
 	 * @return bool True if allowed, false if rate-limited.
 	 */
 	public static function allow( string $ip, string $bucket = 'api' ): bool {
-		$limit = max( 10, (int) keyforge()->get_setting( 'rate_limit_per_minute', 60 ) );
-		$key   = 'kf_rl_' . md5( $bucket . '|' . ( $ip ?: 'unknown' ) );
+		$limit = max( 10, (int) kmbk_license_engine()->get_setting( 'rate_limit_per_minute', 60 ) );
+		$key   = 'kmbkle_rl_' . md5( $bucket . '|' . ( $ip ?: 'unknown' ) );
 		$count = (int) get_transient( $key );
 
 		if ( $count >= $limit ) {

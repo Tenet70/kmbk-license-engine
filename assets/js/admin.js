@@ -1,11 +1,11 @@
 /**
- * KeyForge Admin Interactions (click-to-copy keys).
+ * KMBK License Engine Admin Interactions (click-to-copy keys).
  */
 (function () {
 	'use strict';
 
 	document.addEventListener('DOMContentLoaded', function () {
-		document.querySelectorAll('.kf-copy-key').forEach(function (el) {
+		document.querySelectorAll('.kmbkle-copy-key').forEach(function (el) {
 			el.addEventListener('click', function () {
 				var text = this.textContent.trim();
 				if (navigator.clipboard && text) {

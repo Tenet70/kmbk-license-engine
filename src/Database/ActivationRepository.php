@@ -2,12 +2,12 @@
 /**
  * Repository for Domain/Instance Activations & API Audit Logs.
  *
- * @package KeyForge\Database
+ * @package KMBKLicenseEngine\Database
  */
 
 declare(strict_types=1);
 
-namespace KeyForge\Database;
+namespace KMBKLicenseEngine\Database;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -17,12 +17,12 @@ class ActivationRepository {
 
 	private function activations_table(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'kf_activations';
+		return $wpdb->prefix . 'kmbkle_activations';
 	}
 
 	private function logs_table(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'kf_logs';
+		return $wpdb->prefix . 'kmbkle_logs';
 	}
 
 	/**

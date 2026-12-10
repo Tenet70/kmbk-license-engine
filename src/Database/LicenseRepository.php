@@ -21,22 +21,45 @@ class LicenseRepository {
 	}
 
 	/**
-	 * Generate a cryptographically random formatted key: PREFIX-XXXX-XXXX-XXXX-XXXX
+	 * Generate a cryptographically random formatted key.
+	 *
+	 * Supports custom format patterns such as:
+	 *   {PREFIX}-XXXX-XXXX-XXXX-XXXX  (default)
+	 *   PRO-AAAA-9999-XXXX
+	 * Placeholders: {PREFIX} = product prefix, X = alphanumeric, A = uppercase letter, 9 = digit.
 	 */
-	public static function generate_key( string $prefix = 'KMBK' ): string {
-		$alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Unambiguous chars (no 0/O/1/I).
-		$prefix   = strtoupper( preg_replace( '/[^A-Z0-9]/', '', $prefix ) ) ?: 'KMBK';
-		$segments = array( substr( $prefix, 0, 12 ) );
+	public static function generate_key( string $prefix = 'KMBK', string $format = '' ): string {
+		$alnum  = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+		$alpha  = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+		$digits = '23456789';
+		$prefix = strtoupper( (string) preg_replace( '/[^A-Z0-9]/', '', $prefix ) ) ?: 'KMBK';
+		$prefix = substr( $prefix, 0, 12 );
 
-		for ( $s = 0; $s < 4; $s++ ) {
-			$chunk = '';
-			for ( $i = 0; $i < 4; $i++ ) {
-				$chunk .= $alphabet[ random_int( 0, strlen( $alphabet ) - 1 ) ];
-			}
-			$segments[] = $chunk;
+		$format = trim( $format );
+		if ( '' === $format ) {
+			$format = '{PREFIX}-XXXX-XXXX-XXXX-XXXX';
 		}
 
-		return implode( '-', $segments );
+		// Protect literal prefix token before substituting placeholders.
+		$sentinel = "\x01PREFIX\x02";
+		$work     = str_ireplace( '{PREFIX}', $sentinel, $format );
+		$out      = '';
+		$len      = strlen( $work );
+
+		for ( $i = 0; $i < $len; $i++ ) {
+			$ch = $work[ $i ];
+			if ( 'X' === $ch ) {
+				$out .= $alnum[ random_int( 0, strlen( $alnum ) - 1 ) ];
+			} elseif ( 'A' === $ch ) {
+				$out .= $alpha[ random_int( 0, strlen( $alpha ) - 1 ) ];
+			} elseif ( '9' === $ch ) {
+				$out .= $digits[ random_int( 0, strlen( $digits ) - 1 ) ];
+			} else {
+				$out .= $ch;
+			}
+		}
+
+		return strtoupper( str_replace( $sentinel, $prefix, $out ) );
 	}
 
 	public function find( int $id ): ?object {
@@ -73,6 +96,25 @@ class LicenseRepository {
 	}
 
 	/**
+	 * Find all licenses tied to a subscription reference (WooCommerce Subscription / Stripe sub_ / PayPal I-).
+	 *
+	 * @return array<int, object>
+	 */
+	public function find_by_subscription_ref( string $subscription_ref ): array {
+		$subscription_ref = sanitize_text_field( trim( $subscription_ref ) );
+		if ( '' === $subscription_ref ) {
+			return array();
+		}
+		global $wpdb;
+		$table = $this->table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM %i WHERE subscription_ref = %s ORDER BY id ASC', $table, $subscription_ref )
+		);
+		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
+	}
+
+	/**
 	 * Find licenses belonging to a WordPress user (by user_id OR matching email).
 	 *
 	 * @return array<int, object>
@@ -93,28 +135,142 @@ class LicenseRepository {
 	}
 
 	/**
-	 * Query licenses with optional filters.
+	 * Find all licenses matching an email address (used by passwordless Customer Portal magic links).
 	 *
-	 * @param array<string, mixed> $args Filters: product_id, status, search, limit, offset.
+	 * @return array<int, object>
+	 */
+	public function get_for_email( string $email ): array {
+		$email = sanitize_email( $email );
+		if ( ! is_email( $email ) ) {
+			return array();
+		}
+		global $wpdb;
+		$table = $this->table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE customer_email != '' AND LOWER(customer_email) = LOWER(%s) ORDER BY id DESC",
+				$table,
+				$email
+			)
+		);
+		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
+	}
+
+	/**
+	 * Check whether a trial license has already been issued for a product + email or domain.
+	 */
+	public function has_existing_trial( int $product_id, string $email, string $domain ): bool {
+		global $wpdb;
+		$table = $this->table();
+		$acts  = $wpdb->prefix . 'kmbkle_activations';
+
+		if ( '' !== $email ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$by_email = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i WHERE product_id = %d AND is_trial = 1 AND LOWER(customer_email) = LOWER(%s)',
+					$table,
+					$product_id,
+					sanitize_email( $email )
+				)
+			);
+			if ( $by_email > 0 ) {
+				return true;
+			}
+		}
+
+		if ( '' !== $domain ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$by_domain = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i l INNER JOIN %i a ON a.license_id = l.id WHERE l.product_id = %d AND l.is_trial = 1 AND a.domain = %s',
+					$table,
+					$acts,
+					$product_id,
+					strtolower( trim( $domain ) )
+				)
+			);
+			if ( $by_domain > 0 ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Query licenses with optional filters (product_id, status, search, filter, limit, offset).
+	 *
+	 * @param array<string, mixed> $args Filters.
 	 * @return array<int, object>
 	 */
 	public function query( array $args = array() ): array {
+		$res = $this->query_with_total( $args );
+		return $res['items'];
+	}
+
+	/**
+	 * Query licenses with total row count for pagination.
+	 *
+	 * @param array<string, mixed> $args Filters: product_id, status, search, filter (trial|expiring_30d|lifetime), limit, offset.
+	 * @return array{items: array<int, object>, total: int}
+	 */
+	public function query_with_total( array $args = array() ): array {
 		global $wpdb;
 		$table      = $this->table();
 		$product_id = ! empty( $args['product_id'] ) ? (int) $args['product_id'] : 0;
 		$status     = ! empty( $args['status'] ) ? sanitize_key( (string) $args['status'] ) : '';
 		$search     = ! empty( $args['search'] ) ? sanitize_text_field( (string) $args['search'] ) : '';
+		$filter     = ! empty( $args['filter'] ) ? sanitize_key( (string) $args['filter'] ) : '';
 		$like       = '' !== $search ? '%' . $wpdb->esc_like( $search ) . '%' : '';
 		$limit      = max( 1, (int) ( $args['limit'] ?? 50 ) );
 		$offset     = max( 0, (int) ( $args['offset'] ?? 0 ) );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$where_extra = '';
+		$now         = current_time( 'mysql', true );
+		$in_30d      = gmdate( 'Y-m-d H:i:s', time() + ( 30 * DAY_IN_SECONDS ) );
+
+		if ( 'trial' === $filter ) {
+			$where_extra = ' AND is_trial = 1';
+		} elseif ( 'lifetime' === $filter ) {
+			$where_extra = " AND (expires_at IS NULL OR expires_at = '0000-00-00 00:00:00')";
+		} elseif ( 'expiring_30d' === $filter ) {
+			$where_extra = $wpdb->prepare(
+				" AND status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at > %s AND expires_at <= %s",
+				$now,
+				$in_30d
+			);
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$total = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i
+				WHERE ( %d = 0 OR product_id = %d )
+					AND ( %s = '' OR status = %s )
+					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s OR subscription_ref LIKE %s ){$where_extra}",
+				$table,
+				$product_id,
+				$product_id,
+				$status,
+				$status,
+				$search,
+				$like,
+				$like,
+				$like,
+				$like,
+				$like
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT * FROM %i
 				WHERE ( %d = 0 OR product_id = %d )
 					AND ( %s = '' OR status = %s )
-					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s )
+					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s OR subscription_ref LIKE %s ){$where_extra}
 				ORDER BY id DESC LIMIT %d OFFSET %d",
 				$table,
 				$product_id,
@@ -126,11 +282,16 @@ class LicenseRepository {
 				$like,
 				$like,
 				$like,
+				$like,
 				$limit,
 				$offset
 			)
 		);
-		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
+
+		return array(
+			'items' => is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array(),
+			'total' => $total,
+		);
 	}
 
 	public function count( string $status = '' ): int {
@@ -142,6 +303,59 @@ class LicenseRepository {
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
 		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) );
+	}
+
+	public function count_expiring_soon( int $days = 30 ): int {
+		global $wpdb;
+		$table  = $this->table();
+		$now    = current_time( 'mysql', true );
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() + ( max( 1, $days ) * DAY_IN_SECONDS ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at > %s AND expires_at <= %s",
+				$table,
+				$now,
+				$cutoff
+			)
+		);
+	}
+
+	public function count_trials(): int {
+		global $wpdb;
+		$table = $this->table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE is_trial = 1', $table ) );
+	}
+
+	/**
+	 * Fetch active/recently-expired licenses with expiration dates set (for automated renewal reminders).
+	 *
+	 * @return array<int, object>
+	 */
+	public function get_candidates_for_reminders(): array {
+		global $wpdb;
+		$table  = $this->table();
+		$oldest = gmdate( 'Y-m-d H:i:s', time() - ( 35 * DAY_IN_SECONDS ) );
+		$newest = gmdate( 'Y-m-d H:i:s', time() + ( 45 * DAY_IN_SECONDS ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM %i
+				WHERE status IN ('active', 'expired')
+					AND customer_email != ''
+					AND expires_at IS NOT NULL
+					AND expires_at != '0000-00-00 00:00:00'
+					AND expires_at BETWEEN %s AND %s
+				ORDER BY expires_at ASC LIMIT 500",
+				$table,
+				$oldest,
+				$newest
+			)
+		);
+
+		return is_array( $rows ) ? array_map( array( $this, 'hydrate' ), $rows ) : array();
 	}
 
 	/**
@@ -160,10 +374,18 @@ class LicenseRepository {
 		}
 
 		$prefix = (string) ( $data['key_prefix'] ?? $product->key_prefix ?: kmbk_license_engine()->get_setting( 'key_prefix', 'KMBK' ) );
-		$key    = ! empty( $data['license_key'] ) ? strtoupper( sanitize_text_field( (string) $data['license_key'] ) ) : self::generate_key( $prefix );
+		$format = (string) ( $data['key_format'] ?? $product->key_format ?: '' );
+		$key    = ! empty( $data['license_key'] )
+			? strtoupper( sanitize_text_field( (string) $data['license_key'] ) )
+			: self::generate_key( $prefix, $format );
+
+		// If caller supplied an explicit key (e.g., CSV import) and it already exists, fail gracefully instead of silently mutating.
+		if ( ! empty( $data['license_key'] ) && $this->find_by_key( $key ) ) {
+			return new \WP_Error( 'kmbkle_duplicate_key', __( 'License key already exists.', 'kmbk-license-engine' ) );
+		}
 
 		while ( $this->find_by_key( $key ) ) {
-			$key = self::generate_key( $prefix );
+			$key = self::generate_key( $prefix, $format );
 		}
 
 		$expires_at = null;
@@ -179,10 +401,23 @@ class LicenseRepository {
 		}
 
 		$entitlements = $product->entitlements;
-		if ( isset( $data['entitlements'] ) ) {
+		if ( isset( $data['entitlements'] ) && '' !== $data['entitlements'] && array() !== $data['entitlements'] ) {
 			$entitlements = is_array( $data['entitlements'] )
 				? array_values( array_filter( array_map( 'sanitize_key', $data['entitlements'] ) ) )
 				: array_values( array_filter( array_map( 'sanitize_key', explode( ',', (string) $data['entitlements'] ) ) ) );
+		}
+
+		$allowed_products = array();
+		if ( isset( $data['allowed_products'] ) ) {
+			$raw_allowed = is_array( $data['allowed_products'] )
+				? $data['allowed_products']
+				: explode( ',', (string) $data['allowed_products'] );
+			foreach ( $raw_allowed as $ap ) {
+				$ap = trim( (string) $ap );
+				if ( '' !== $ap ) {
+					$allowed_products[] = '*' === $ap ? '*' : sanitize_title( $ap );
+				}
+			}
 		}
 
 		$email   = sanitize_email( (string) ( $data['customer_email'] ?? '' ) );
@@ -196,20 +431,26 @@ class LicenseRepository {
 
 		$now    = current_time( 'mysql', true );
 		$insert = array(
-			'license_key'    => $key,
-			'product_id'     => $product->id,
-			'user_id'        => $user_id,
-			'customer_name'  => sanitize_text_field( (string) ( $data['customer_name'] ?? '' ) ),
-			'customer_email' => $email,
-			'tier'           => sanitize_key( (string) ( $data['tier'] ?? $product->default_tier ) ) ?: 'pro',
-			'entitlements'   => wp_json_encode( $entitlements ),
-			'status'         => sanitize_key( (string) ( $data['status'] ?? 'active' ) ) ?: 'active',
-			'max_sites'      => isset( $data['max_sites'] ) ? max( 0, (int) $data['max_sites'] ) : (int) $product->default_max_sites,
-			'order_ref'      => sanitize_text_field( (string) ( $data['order_ref'] ?? '' ) ),
-			'source'         => sanitize_key( (string) ( $data['source'] ?? 'manual' ) ),
-			'expires_at'     => $expires_at,
-			'created_at'     => $now,
-			'updated_at'     => $now,
+			'license_key'      => $key,
+			'product_id'       => $product->id,
+			'user_id'          => $user_id,
+			'customer_name'    => sanitize_text_field( (string) ( $data['customer_name'] ?? '' ) ),
+			'customer_email'   => $email,
+			'tier'             => sanitize_key( (string) ( $data['tier'] ?? $product->default_tier ) ) ?: 'pro',
+			'entitlements'     => wp_json_encode( $entitlements ),
+			'allowed_products' => wp_json_encode( array_values( array_unique( $allowed_products ) ) ),
+			'status'           => sanitize_key( (string) ( $data['status'] ?? 'active' ) ) ?: 'active',
+			'max_sites'        => isset( $data['max_sites'] ) ? max( 0, (int) $data['max_sites'] ) : (int) $product->default_max_sites,
+			'is_trial'         => ! empty( $data['is_trial'] ) ? 1 : 0,
+			'beta_opt_in'      => ! empty( $data['beta_opt_in'] ) ? 1 : 0,
+			'order_ref'        => sanitize_text_field( (string) ( $data['order_ref'] ?? '' ) ),
+			'subscription_ref' => sanitize_text_field( (string) ( $data['subscription_ref'] ?? '' ) ),
+			'source'           => sanitize_key( (string) ( $data['source'] ?? 'manual' ) ),
+			'notes'            => sanitize_textarea_field( (string) ( $data['notes'] ?? '' ) ),
+			'reminder_flags'   => '',
+			'expires_at'       => $expires_at,
+			'created_at'       => $now,
+			'updated_at'       => $now,
 		);
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table.
@@ -225,7 +466,7 @@ class LicenseRepository {
 	}
 
 	/**
-	 * Update license status, expiration, or seat limits.
+	 * Update license status, expiration, seat limits, entitlements, subscription ref, notes, etc.
 	 *
 	 * @param int                  $id   License ID.
 	 * @param array<string, mixed> $data Fields to update.
@@ -233,20 +474,160 @@ class LicenseRepository {
 	public function update( int $id, array $data ): bool {
 		global $wpdb;
 
+		$before = $this->find( $id );
+		if ( ! $before ) {
+			return false;
+		}
+
 		$update = array( 'updated_at' => current_time( 'mysql', true ) );
-		$fields = array( 'status', 'tier', 'max_sites', 'expires_at', 'customer_name', 'customer_email' );
+		$fields = array(
+			'status',
+			'tier',
+			'max_sites',
+			'expires_at',
+			'customer_name',
+			'customer_email',
+			'user_id',
+			'order_ref',
+			'subscription_ref',
+			'notes',
+			'is_trial',
+			'beta_opt_in',
+			'reminder_flags',
+		);
 		foreach ( $fields as $f ) {
 			if ( array_key_exists( $f, $data ) ) {
 				$update[ $f ] = $data[ $f ];
 			}
 		}
 
-		if ( isset( $data['entitlements'] ) && is_array( $data['entitlements'] ) ) {
-			$update['entitlements'] = wp_json_encode( $data['entitlements'] );
+		if ( isset( $data['entitlements'] ) ) {
+			$ents                   = is_array( $data['entitlements'] )
+				? array_values( array_filter( array_map( 'sanitize_key', $data['entitlements'] ) ) )
+				: array_values( array_filter( array_map( 'sanitize_key', explode( ',', (string) $data['entitlements'] ) ) ) );
+			$update['entitlements'] = wp_json_encode( $ents );
+		}
+
+		if ( isset( $data['allowed_products'] ) ) {
+			$raw_ap = is_array( $data['allowed_products'] )
+				? $data['allowed_products']
+				: explode( ',', (string) $data['allowed_products'] );
+			$clean_ap = array();
+			foreach ( $raw_ap as $ap ) {
+				$ap = trim( (string) $ap );
+				if ( '' !== $ap ) {
+					$clean_ap[] = '*' === $ap ? '*' : sanitize_title( $ap );
+				}
+			}
+			$update['allowed_products'] = wp_json_encode( array_values( array_unique( $clean_ap ) ) );
+		}
+
+		// Re-link user_id if customer_email changed and user_id wasn't explicitly set.
+		if ( isset( $update['customer_email'] ) && ! array_key_exists( 'user_id', $data ) ) {
+			$wp_user = get_user_by( 'email', sanitize_email( (string) $update['customer_email'] ) );
+			if ( $wp_user ) {
+				$update['user_id'] = $wp_user->ID;
+			}
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
-		return false !== $wpdb->update( $this->table(), $update, array( 'id' => $id ) );
+		$ok = false !== $wpdb->update( $this->table(), $update, array( 'id' => $id ) );
+		if ( $ok ) {
+			$after = $this->find( $id );
+			if ( $after ) {
+				do_action( 'kmbk_license_engine_license_updated', $after, $before );
+				if ( $before->status !== $after->status ) {
+					do_action( 'kmbk_license_engine_license_status_changed', $after, $before->status, $after->status );
+				}
+			}
+		}
+
+		return $ok;
+	}
+
+	/**
+	 * Extend a license's expiration by $days (from current expiry if future, else from now) and reactivate.
+	 */
+	public function extend_expiration( int $id, int $days ): bool {
+		$license = $this->find( $id );
+		if ( ! $license || $days <= 0 ) {
+			return false;
+		}
+
+		$base = time();
+		if ( ! empty( $license->expires_at ) && '0000-00-00 00:00:00' !== $license->expires_at ) {
+			$existing_ts = strtotime( (string) $license->expires_at );
+			if ( $existing_ts && $existing_ts > $base ) {
+				$base = $existing_ts;
+			}
+		}
+
+		$new_expiry = gmdate( 'Y-m-d H:i:s', $base + ( $days * DAY_IN_SECONDS ) );
+		$ok         = $this->update(
+			$id,
+			array(
+				'expires_at'     => $new_expiry,
+				'status'         => 'active',
+				'is_trial'       => 0,
+				'reminder_flags' => '',
+			)
+		);
+
+		if ( $ok ) {
+			$updated = $this->find( $id );
+			if ( $updated ) {
+				do_action( 'kmbk_license_engine_license_renewed', $updated, $days );
+			}
+		}
+
+		return $ok;
+	}
+
+	/**
+	 * Upgrade or switch an existing license key in place (tier, max_sites, entitlements, optional validity extension).
+	 *
+	 * @param array<string, mixed> $changes Fields to upgrade (tier, max_sites, entitlements, validity_days, lifetime).
+	 */
+	public function upgrade( int $id, array $changes ): bool {
+		$license = $this->find( $id );
+		if ( ! $license ) {
+			return false;
+		}
+
+		$update = array(
+			'status'   => 'active',
+			'is_trial' => 0,
+		);
+		if ( ! empty( $changes['tier'] ) ) {
+			$update['tier'] = sanitize_key( (string) $changes['tier'] );
+		}
+		if ( isset( $changes['max_sites'] ) ) {
+			$update['max_sites'] = max( 0, (int) $changes['max_sites'] );
+		}
+		if ( isset( $changes['entitlements'] ) && ! empty( $changes['entitlements'] ) ) {
+			$update['entitlements'] = $changes['entitlements'];
+		}
+		if ( ! empty( $changes['lifetime'] ) || ( isset( $changes['validity_days'] ) && 0 === (int) $changes['validity_days'] ) ) {
+			$update['expires_at']     = null;
+			$update['reminder_flags'] = '';
+		} elseif ( ! empty( $changes['validity_days'] ) && (int) $changes['validity_days'] > 0 ) {
+			$base = time();
+			if ( ! empty( $license->expires_at ) && strtotime( (string) $license->expires_at ) > $base ) {
+				$base = (int) strtotime( (string) $license->expires_at );
+			}
+			$update['expires_at']     = gmdate( 'Y-m-d H:i:s', $base + ( (int) $changes['validity_days'] * DAY_IN_SECONDS ) );
+			$update['reminder_flags'] = '';
+		}
+
+		$ok = $this->update( $id, $update );
+		if ( $ok ) {
+			$updated = $this->find( $id );
+			if ( $updated ) {
+				do_action( 'kmbk_license_engine_license_upgraded', $updated, $license );
+			}
+		}
+
+		return $ok;
 	}
 
 	public function set_status( int $id, string $status ): bool {
@@ -278,31 +659,46 @@ class LicenseRepository {
 	}
 
 	/**
-	 * Daily cron: mark expired licenses as 'expired'.
+	 * Daily cron: mark expired licenses as 'expired' and fire status_changed hooks.
 	 */
 	public function expire_overdue(): void {
 		global $wpdb;
 		$table = $this->table();
 		$now   = current_time( 'mysql', true );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
-		$wpdb->query(
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$ids = $wpdb->get_col(
 			$wpdb->prepare(
-				"UPDATE %i SET status = 'expired', updated_at = %s WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at <= %s",
+				"SELECT id FROM %i WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at <= %s LIMIT 500",
 				$table,
-				$now,
 				$now
 			)
 		);
+
+		if ( is_array( $ids ) ) {
+			foreach ( $ids as $lid ) {
+				$this->set_status( (int) $lid, 'expired' );
+			}
+		}
 	}
 
 	private function hydrate( object $row ): object {
-		$row->id           = (int) $row->id;
-		$row->product_id   = (int) $row->product_id;
-		$row->user_id      = (int) $row->user_id;
-		$row->max_sites    = (int) $row->max_sites;
-		$decoded           = json_decode( (string) $row->entitlements, true );
+		$row->id               = (int) $row->id;
+		$row->product_id       = (int) $row->product_id;
+		$row->user_id          = (int) $row->user_id;
+		$row->max_sites        = (int) $row->max_sites;
+		$row->is_trial         = (int) ( $row->is_trial ?? 0 );
+		$row->beta_opt_in      = (int) ( $row->beta_opt_in ?? 0 );
+		$row->subscription_ref = (string) ( $row->subscription_ref ?? '' );
+		$row->notes            = (string) ( $row->notes ?? '' );
+		$row->reminder_flags   = (string) ( $row->reminder_flags ?? '' );
+
+		$decoded           = json_decode( (string) ( $row->entitlements ?? '' ), true );
 		$row->entitlements = is_array( $decoded ) ? $decoded : array();
+
+		$allowed               = json_decode( (string) ( $row->allowed_products ?? '' ), true );
+		$row->allowed_products = is_array( $allowed ) ? $allowed : array();
+
 		return $row;
 	}
 }

@@ -279,3 +279,53 @@
 	font-size: 13px;
 	line-height: 1.55;
 }
+
+.kmbkle-pagination {
+	margin-top: 14px;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.kmbkle-pagination .page-numbers {
+	display: inline-block;
+	padding: 5px 11px;
+	border-radius: 6px;
+	background: #ffffff;
+	border: 1px solid #dcdcde;
+	text-decoration: none;
+	color: #1e293b;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.kmbkle-pagination .page-numbers.current {
+	background: #0f172a;
+	color: #ffffff;
+	border-color: #0f172a;
+}
+
+.kmbkle-bar-row {
+	margin-bottom: 10px;
+}
+
+.kmbkle-bar-head {
+	display: flex;
+	justify-content: space-between;
+	font-size: 13px;
+	margin-bottom: 4px;
+}
+
+.kmbkle-bar-track {
+	height: 8px;
+	border-radius: 9999px;
+	background: #e2e8f0;
+	overflow: hidden;
+}
+
+.kmbkle-bar-fill {
+	height: 100%;
+	border-radius: 9999px;
+	background: linear-gradient(90deg, #0284c7, #38bdf8);
+}

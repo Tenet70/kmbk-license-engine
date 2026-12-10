@@ -37,7 +37,10 @@ class DashboardPage {
 		$total_products = count( $this->products->all() );
 		$active_keys    = $this->licenses->count( 'active' );
 		$total_keys     = $this->licenses->count();
-		$active_sites   = $this->activations->count_all_active();
+		$expiring_30d   = $this->licenses->count_expiring_soon( 30 );
+		$trial_keys     = $this->licenses->count_trials();
+		$prod_sites     = $this->activations->count_all_active( false );
+		$staging_sites  = $this->activations->count_all_active( true );
 		$api_base       = rest_url( 'kmbk-license-engine/v1' );
 		$is_pro         = kmbk_license_engine()->is_pro();
 		?>
@@ -46,8 +49,8 @@ class DashboardPage {
 			AdminMenu::render_header(
 				$is_pro ? __( 'License & Update Server', 'kmbk-license-engine' ) : __( 'Software License Server', 'kmbk-license-engine' ),
 				$is_pro
-					? __( 'Self-hosted Free/Pro software licensing and automatic WordPress update server.', 'kmbk-license-engine' )
-					: __( 'Self-hosted software licensing server for WordPress plugins, themes, and PHP apps.', 'kmbk-license-engine' )
+					? __( 'Self-hosted Free/Pro software licensing, subscriptions, and automatic WordPress update server.', 'kmbk-license-engine' )
+					: __( 'Self-hosted software licensing server for WordPress plugins, themes, bundles, and PHP apps.', 'kmbk-license-engine' )
 			);
 			?>
 
@@ -59,14 +62,19 @@ class DashboardPage {
 				<div class="kmbkle-stat-card">
 					<span class="kmbkle-stat-label"><?php esc_html_e( 'Active Licenses', 'kmbk-license-engine' ); ?></span>
 					<strong><?php echo esc_html( (string) $active_keys ); ?></strong>
+					<span class="kmbkle-stat-meta"><?php echo esc_html( sprintf( '%d total • %d trial(s)', $total_keys, $trial_keys ) ); ?></span>
 				</div>
 				<div class="kmbkle-stat-card">
-					<span class="kmbkle-stat-label"><?php esc_html_e( 'Total Keys Issued', 'kmbk-license-engine' ); ?></span>
-					<strong><?php echo esc_html( (string) $total_keys ); ?></strong>
+					<span class="kmbkle-stat-label"><?php esc_html_e( 'Expiring (30 Days)', 'kmbk-license-engine' ); ?></span>
+					<strong><?php echo esc_html( (string) $expiring_30d ); ?></strong>
+					<span class="kmbkle-stat-meta">
+						<a href="<?php echo esc_url( admin_url( 'admin.php?page=kmbk-license-engine-licenses&filter=expiring_30d' ) ); ?>"><?php esc_html_e( 'View expiring keys →', 'kmbk-license-engine' ); ?></a>
+					</span>
 				</div>
 				<div class="kmbkle-stat-card">
-					<span class="kmbkle-stat-label"><?php esc_html_e( 'Active License Uses', 'kmbk-license-engine' ); ?></span>
-					<strong><?php echo esc_html( (string) $active_sites ); ?></strong>
+					<span class="kmbkle-stat-label"><?php esc_html_e( 'Active Installations', 'kmbk-license-engine' ); ?></span>
+					<strong><?php echo esc_html( (string) $prod_sites ); ?></strong>
+					<span class="kmbkle-stat-meta"><?php echo esc_html( sprintf( '+ %d staging/local (exempt)', $staging_sites ) ); ?></span>
 				</div>
 			</div>
 
@@ -75,12 +83,14 @@ class DashboardPage {
 					<h2><?php esc_html_e( 'REST API Endpoints', 'kmbk-license-engine' ); ?></h2>
 					<table class="widefat striped">
 						<tbody>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/activate' ); ?></code></td><td><?php esc_html_e( 'Activate key on a domain', 'kmbk-license-engine' ); ?></td></tr>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/deactivate' ); ?></code></td><td><?php esc_html_e( 'Free up a seat on a domain', 'kmbk-license-engine' ); ?></td></tr>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/verify' ); ?></code></td><td><?php esc_html_e( 'Verify status, tier & entitlements', 'kmbk-license-engine' ); ?></td></tr>
+							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/activate' ); ?></code></td><td><?php esc_html_e( 'Activate key (staging-aware & signed)', 'kmbk-license-engine' ); ?></td></tr>
+							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/deactivate' ); ?></code></td><td><?php esc_html_e( 'Free up a seat by domain or instance_id', 'kmbk-license-engine' ); ?></td></tr>
+							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/verify' ); ?></code></td><td><?php esc_html_e( 'Verify status, tier, bundles & Ed25519 signature', 'kmbk-license-engine' ); ?></td></tr>
+							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/trial' ); ?></code></td><td><?php esc_html_e( 'Provision 1-time free trial key (if enabled)', 'kmbk-license-engine' ); ?></td></tr>
+							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/feedback' ); ?></code></td><td><?php esc_html_e( 'Collect opt-in deactivation feedback', 'kmbk-license-engine' ); ?></td></tr>
 							<?php
 							/**
-							 * Allow KMBK License Engine Pro to list Pro REST endpoints (/update-check, /download, /licenses, webhooks).
+							 * Allow KMBK License Engine Pro to list Pro REST endpoints (/update-check, /download, CRUD API, webhooks).
 							 */
 							do_action( 'kmbk_license_engine_dashboard_api_rows', $api_base );
 							?>
@@ -91,13 +101,13 @@ class DashboardPage {
 				<div class="kmbkle-panel">
 					<h2><?php esc_html_e( 'Getting Started', 'kmbk-license-engine' ); ?></h2>
 					<ol class="kmbkle-steps">
-						<li><strong><?php esc_html_e( 'Add your Product', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Create a product under KMBK License Engine → Products (e.g. "my-plugin-pro") and define your Pro feature flags.', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'Drop in the Client SDK', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Copy sdk/KMBKLicenseEngineClient.php into your plugin and guard Pro features with $license->is_pro() or $license->has_feature("...").', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'Issue & Deliver Keys', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Generate keys under KMBK License Engine → Licenses and email them directly to your customers.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'Add your Product or Bundle', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Create a plugin, theme, app, or all-access bundle under Products with custom key formats, trials, and feature flags.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'Drop in the Unified Client SDK', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Copy sdk/KMBKLicenseEngineClient.php (WordPress plugins/themes) or sdk/KMBKLicenseClientStandalone.php (PHP apps) and embed your Ed25519 public key.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'Issue, Renew & Monitor', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Manage keys in Admin or via WP-CLI (wp kmbk-license), with automated expiry reminder emails and staging domain exemptions.', 'kmbk-license-engine' ); ?></li>
 						<?php if ( $is_pro ) : ?>
-							<li><strong><?php esc_html_e( 'Automate Sales & Updates', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Upload protected .zip releases on each product, connect WooCommerce or Stripe/PayPal webhooks, and place [kmbk_license_engine_portal] on your customer account page.', 'kmbk-license-engine' ); ?></li>
+							<li><strong><?php esc_html_e( 'Automate Sales, Subscriptions & Updates', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Connect WooCommerce Variations/Subscriptions, Stripe/PayPal webhooks, S3/R2 release offload, GitHub stable/beta sync, Outbound Webhooks, and the Magic-Link Customer Portal.', 'kmbk-license-engine' ); ?></li>
 						<?php else : ?>
-							<li><strong><?php esc_html_e( 'Scale with KMBK License Engine Pro', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Add the optional KMBK License Engine Pro extension for protected .zip auto-updates, WooCommerce & Stripe/PayPal webhooks, a Customer Self-Service Portal, Bulk Key Generator, REST issuance API, and API Audit Logs.', 'kmbk-license-engine' ); ?></li>
+							<li><strong><?php esc_html_e( 'Scale with KMBK License Engine Pro', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Add KMBK License Engine Pro for protected .zip / S3 / R2 auto-updates, Beta channels, WooCommerce Subscriptions & Variations, Stripe/PayPal lifecycle webhooks, Magic-Link Portal, Full CRUD REST API, Outbound Webhooks, Analytics, and Audit Logs.', 'kmbk-license-engine' ); ?></li>
 						<?php endif; ?>
 					</ol>
 				</div>
@@ -105,14 +115,12 @@ class DashboardPage {
 
 			<?php if ( ! $is_pro && ! defined( 'KMBK_LICENSE_ENGINE_PRO_VERSION' ) ) : ?>
 				<div class="kmbkle-panel kmbkle-pro-callout" style="margin-top:20px;">
-					<h2><?php esc_html_e( 'Automate Sales & Updates with KMBK License Engine Pro', 'kmbk-license-engine' ); ?></h2>
-					<p><?php esc_html_e( 'Install the optional KMBK License Engine Pro add-on to turn your licensing server into a complete automated software sales and update platform:', 'kmbk-license-engine' ); ?></p>
+					<h2><?php esc_html_e( 'Automate Sales, Subscriptions & Updates with KMBK License Engine Pro', 'kmbk-license-engine' ); ?></h2>
 					<ul class="kmbkle-pro-features">
-						<li><strong><?php esc_html_e( 'Protected .zip Auto-Update Server', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Host Pro releases privately and serve 1-click WordPress updates via HMAC-signed URLs.', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'WooCommerce & Direct Stripe/PayPal Webhooks', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Auto-generate keys on checkout and auto-revoke on refund or cancellation.', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'Customer Self-Service Portal ([kmbk_license_engine_portal])', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Let buyers copy keys, deactivate old staging domains, and download the latest .zip.', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'Bulk Key Generator, CSV Export & Issuance API', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Create up to 100 keys at once, export CSVs, and issue keys via POST /wp-json/kmbk-license-engine/v1/licenses.', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'API Activity Audit Logs', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Monitor activations, verifications, update checks, and downloads with domain & IP details.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'Protected .zip / S3 / Cloudflare R2 Auto-Update Server', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Serve 1-click plugin & theme updates with Beta channels, version history rollbacks, SHA-256 checksums, and GitHub Release Sync.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'WooCommerce Variations, Subscriptions & Stripe/PayPal Lifecycle Webhooks', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Auto-issue, renew, upgrade/switch, suspend, and revoke keys across the entire billing lifecycle.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'Passwordless Magic-Link Portal & WooCommerce My Account Tab', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Guest buyers manage keys, rollbacks, beta opt-in, and active domains without needing a WP account.', 'kmbk-license-engine' ); ?></li>
+						<li><strong><?php esc_html_e( 'Full Admin CRUD REST API, Outbound Webhooks, CSV Import/Export & Analytics', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Track version adoption, PHP/WP telemetry, deactivation feedback, and integrate with CRMs & billing systems.', 'kmbk-license-engine' ); ?></li>
 					</ul>
 				</div>
 			<?php endif; ?>

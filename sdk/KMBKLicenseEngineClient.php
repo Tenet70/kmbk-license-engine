@@ -1,18 +1,25 @@
 <?php
 /**
- * KMBK License Engine Drop-In Client SDK for WordPress Plugins (Free/Pro Feature Gating & License Activation).
+ * KMBK License Engine Unified Drop-In Client SDK for WordPress Plugins & Themes.
  *
- * Copy this single file into any WordPress plugin you distribute and instantiate it:
+ * Features:
+ *  - License activation, deactivation, verification (12h cache + 72h offline grace).
+ *  - Optional Ed25519 cryptographic signature verification (prevents wp_options cache spoofing).
+ *  - Persistent instance_id + WP/PHP/multisite/site_url telemetry.
+ *  - Native WordPress auto-updates for BOTH Plugins and Themes (including native WP Auto-Updates `no_update` support).
+ *  - Fresh signed download URL resolution on `upgrader_pre_download` + SHA-256 integrity verification.
+ *  - Beta / Pre-release channel opt-in, Free Trial helper (`start_trial`), and Opt-In Deactivation Feedback modal.
  *
+ * Example (Plugin):
  *   require_once __DIR__ . '/KMBKLicenseEngineClient.php';
  *   $license = new KMBKLicenseEngineClient( array(
- *       'server_url' => 'https://your-license-server.com/',
- *       'product'    => 'my-plugin-pro',
- *       'version'    => '1.0.0',
+ *       'server_url'  => 'https://your-license-server.com/',
+ *       'product'     => 'my-plugin-pro',
+ *       'type'        => 'plugin', // or 'theme'
+ *       'plugin_file' => __FILE__, // or 'theme_slug' => 'my-theme'
+ *       'version'     => '1.0.0',
+ *       'public_key'  => '',       // optional Ed25519 public key from Settings
  *   ) );
- *
- *   if ( $license->is_pro() ) { ... }
- *   if ( $license->has_feature( 'webhooks' ) ) { ... }
  *
  * @package KMBKLicenseEngine\SDK
  * @license MIT (SPDX-License-Identifier: MIT)
@@ -30,19 +37,43 @@ class KMBKLicenseEngineClient {
 
 	private string $server_url;
 	private string $product;
+	private string $type;
+	private string $plugin_file;
+	private string $plugin_basename;
+	private string $theme_slug;
 	private string $version;
+	private string $public_key;
+	private bool $beta;
 	private string $option_key;
 	private string $cache_key;
 
 	/**
-	 * @param array<string, string> $config server_url, product, version.
+	 * @param array<string, mixed> $config server_url, product, version, type (plugin|theme), plugin_file, theme_slug, public_key, beta.
 	 */
 	public function __construct( array $config ) {
-		$this->server_url = trailingslashit( (string) ( $config['server_url'] ?? '' ) );
-		$this->product    = sanitize_title( (string) ( $config['product'] ?? '' ) );
-		$this->version    = (string) ( $config['version'] ?? '1.0.0' );
-		$this->option_key = 'kmbk_license_engine_license_' . $this->product;
-		$this->cache_key  = 'kmbk_license_engine_cache_' . $this->product;
+		$this->server_url      = trailingslashit( (string) ( $config['server_url'] ?? '' ) );
+		$this->product         = sanitize_title( (string) ( $config['product'] ?? '' ) );
+		$this->type            = 'theme' === sanitize_key( (string) ( $config['type'] ?? 'plugin' ) ) ? 'theme' : 'plugin';
+		$this->plugin_file     = (string) ( $config['plugin_file'] ?? '' );
+		$this->plugin_basename = '' !== $this->plugin_file ? plugin_basename( $this->plugin_file ) : $this->product . '/' . $this->product . '.php';
+		$this->theme_slug      = sanitize_title( (string) ( $config['theme_slug'] ?? $this->product ) );
+		$this->version         = (string) ( $config['version'] ?? '1.0.0' );
+		$this->public_key      = trim( (string) ( $config['public_key'] ?? '' ) );
+		$this->beta            = ! empty( $config['beta'] );
+		$this->option_key      = 'kmbk_license_engine_license_' . $this->product;
+		$this->cache_key       = 'kmbk_license_engine_cache_' . $this->product;
+
+		if ( '' !== $this->server_url && '' !== $this->product ) {
+			if ( 'theme' === $this->type ) {
+				add_filter( 'pre_set_site_transient_update_themes', array( $this, 'inject_theme_update' ) );
+			} elseif ( '' !== $this->plugin_file ) {
+				add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'inject_plugin_update' ) );
+				add_filter( 'plugins_api', array( $this, 'plugin_info_modal' ), 20, 3 );
+			}
+
+			// Refresh expiring signed download URLs right before WP downloads & optionally check SHA-256.
+			add_filter( 'upgrader_pre_download', array( $this, 'refresh_and_verify_download' ), 10, 3 );
+		}
 	}
 
 	/**
@@ -52,13 +83,19 @@ class KMBKLicenseEngineClient {
 	 */
 	public function activate( string $license_key ) {
 		$license_key = strtoupper( trim( $license_key ) );
+		$state       = $this->get_stored_state();
 		$response    = $this->api_post(
 			'activate',
 			array(
-				'license_key' => $license_key,
-				'product'     => $this->product,
-				'domain'      => $this->current_domain(),
-				'version'     => $this->version,
+				'license_key'  => $license_key,
+				'product'      => $this->product,
+				'domain'       => $this->current_domain(),
+				'site_url'     => home_url( '/' ),
+				'instance_id'  => (string) ( $state['instance_id'] ?? '' ),
+				'version'      => $this->version,
+				'wp_version'   => (string) get_bloginfo( 'version' ),
+				'php_version'  => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
+				'is_multisite' => is_multisite() ? 1 : 0,
 			)
 		);
 
@@ -73,7 +110,51 @@ class KMBKLicenseEngineClient {
 			);
 		}
 
+		if ( ! $this->verify_payload_signature( $response ) ) {
+			return new \WP_Error( 'kmbkle_bad_sig', __( 'License server signature verification failed.', 'kmbk-license-engine' ) );
+		}
+
 		$this->store_state( $license_key, $response );
+		delete_transient( 'kmbkle_upd_' . $this->product );
+		return $response;
+	}
+
+	/**
+	 * Request and activate a self-service free trial license (when enabled on the product).
+	 *
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function start_trial( string $email, string $customer_name = '' ) {
+		$response = $this->api_post(
+			'trial',
+			array(
+				'product'       => $this->product,
+				'email'         => sanitize_email( $email ),
+				'customer_name' => sanitize_text_field( $customer_name ),
+				'domain'        => $this->current_domain(),
+				'site_url'      => home_url( '/' ),
+				'version'       => $this->version,
+				'wp_version'    => (string) get_bloginfo( 'version' ),
+				'php_version'   => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		if ( empty( $response['valid'] ) || empty( $response['license_key'] ) ) {
+			return new \WP_Error(
+				(string) ( $response['code'] ?? 'trial_failed' ),
+				(string) ( $response['message'] ?? __( 'Could not start free trial.', 'kmbk-license-engine' ) )
+			);
+		}
+
+		if ( ! $this->verify_payload_signature( $response ) ) {
+			return new \WP_Error( 'kmbkle_bad_sig', __( 'License server signature verification failed.', 'kmbk-license-engine' ) );
+		}
+
+		$this->store_state( (string) $response['license_key'], $response );
 		return $response;
 	}
 
@@ -95,16 +176,19 @@ class KMBKLicenseEngineClient {
 				'license_key' => $key,
 				'product'     => $this->product,
 				'domain'      => $this->current_domain(),
+				'site_url'    => home_url( '/' ),
+				'instance_id' => (string) ( $state['instance_id'] ?? '' ),
 			)
 		);
 
 		delete_option( $this->option_key );
 		delete_transient( $this->cache_key );
+		delete_transient( 'kmbkle_upd_' . $this->product );
 		return true;
 	}
 
 	/**
-	 * Verify current license (uses 12-hour cache + 72-hour offline grace period).
+	 * Verify current license (uses 12-hour cache + 72-hour offline grace period + optional Ed25519 signature check).
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -119,7 +203,9 @@ class KMBKLicenseEngineClient {
 		if ( ! $force_refresh ) {
 			$cached = get_transient( $this->cache_key );
 			if ( is_array( $cached ) ) {
-				return $cached;
+				if ( empty( $cached['valid'] ) || $this->verify_payload_signature( $cached ) ) {
+					return $cached;
+				}
 			}
 		}
 
@@ -129,21 +215,26 @@ class KMBKLicenseEngineClient {
 				'license_key' => $key,
 				'product'     => $this->product,
 				'domain'      => $this->current_domain(),
+				'site_url'    => home_url( '/' ),
+				'instance_id' => (string) ( $state['instance_id'] ?? '' ),
 				'version'     => $this->version,
+				'wp_version'  => (string) get_bloginfo( 'version' ),
+				'php_version' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
 			)
 		);
 
-		// Network error: honor 72-hour offline grace window so customers are never locked out by brief downtime.
+		// Network error: honor 72-hour offline grace window (still verifying Ed25519 signature if public_key is set).
 		if ( is_wp_error( $remote ) ) {
 			$last_ok = (int) ( $state['last_verified'] ?? 0 );
-			if ( ! empty( $state['data']['valid'] ) && ( time() - $last_ok ) < ( 72 * HOUR_IN_SECONDS ) ) {
-				set_transient( $this->cache_key, $state['data'], HOUR_IN_SECONDS );
-				return $state['data'];
+			$stored  = is_array( $state['data'] ?? null ) ? $state['data'] : array();
+			if ( ! empty( $stored['valid'] ) && ( time() - $last_ok ) < ( 72 * HOUR_IN_SECONDS ) && $this->verify_payload_signature( $stored ) ) {
+				set_transient( $this->cache_key, $stored, HOUR_IN_SECONDS );
+				return $stored;
 			}
 			return array( 'valid' => false, 'tier' => 'free', 'entitlements' => array() );
 		}
 
-		if ( ! empty( $remote['valid'] ) ) {
+		if ( ! empty( $remote['valid'] ) && $this->verify_payload_signature( $remote ) ) {
 			$this->store_state( $key, $remote );
 			return $remote;
 		}
@@ -158,25 +249,16 @@ class KMBKLicenseEngineClient {
 		return $invalid;
 	}
 
-	/**
-	 * Returns true if this site has a valid paid/Pro license.
-	 */
 	public function is_pro(): bool {
 		$status = $this->get_status();
 		return ! empty( $status['valid'] );
 	}
 
-	/**
-	 * Returns active tier string ('free', 'pro', 'agency', etc.).
-	 */
 	public function get_tier(): string {
 		$status = $this->get_status();
 		return ! empty( $status['valid'] ) ? (string) ( $status['tier'] ?? 'pro' ) : 'free';
 	}
 
-	/**
-	 * Check whether the active license unlocks a specific feature flag (entitlement).
-	 */
 	public function has_feature( string $feature ): bool {
 		$status = $this->get_status();
 		if ( empty( $status['valid'] ) ) {
@@ -187,7 +269,85 @@ class KMBKLicenseEngineClient {
 	}
 
 	/**
-	 * Render a drop-in License Activation widget inside your plugin's Settings page.
+	 * Enable an opt-in deactivation feedback modal on the WordPress Plugins page (posts to POST /feedback).
+	 */
+	public function enable_deactivation_feedback(): void {
+		if ( ! is_admin() || 'plugin' !== $this->type || '' === $this->plugin_basename ) {
+			return;
+		}
+		add_action( 'admin_footer-plugins.php', array( $this, 'render_deactivation_modal' ) );
+	}
+
+	public function render_deactivation_modal(): void {
+		$state      = $this->get_stored_state();
+		$endpoint   = esc_url( $this->server_url . 'wp-json/kmbk-license-engine/v1/feedback' );
+		$slug       = esc_js( $this->product );
+		$basename   = esc_js( $this->plugin_basename );
+		$version    = esc_js( $this->version );
+		$wp_ver     = esc_js( (string) get_bloginfo( 'version' ) );
+		$php_ver    = esc_js( PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION );
+		$domain     = esc_js( $this->current_domain() );
+		$lic_key    = esc_js( (string) ( $state['license_key'] ?? '' ) );
+		$modal_id   = 'kmbkle-fb-modal-' . sanitize_html_class( $this->product );
+		?>
+		<div id="<?php echo esc_attr( $modal_id ); ?>" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;align-items:center;justify-content:center;">
+			<div style="background:#fff;border-radius:10px;padding:22px 24px;max-width:440px;width:92%;box-shadow:0 12px 32px rgba(0,0,0,.22);">
+				<h3 style="margin:0 0 8px;"><?php esc_html_e( 'Quick Feedback (Optional)', 'kmbk-license-engine' ); ?></h3>
+				<p style="margin:0 0 12px;color:#475569;font-size:13px;"><?php esc_html_e( 'Help us improve — why are you deactivating?', 'kmbk-license-engine' ); ?></p>
+				<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13px;">
+					<label><input type="radio" name="kmbkle_fb_reason" value="temporary" checked /> <?php esc_html_e( 'Temporary deactivation / debugging', 'kmbk-license-engine' ); ?></label>
+					<label><input type="radio" name="kmbkle_fb_reason" value="missing_feature" /> <?php esc_html_e( 'Missing a feature I needed', 'kmbk-license-engine' ); ?></label>
+					<label><input type="radio" name="kmbkle_fb_reason" value="bug_or_conflict" /> <?php esc_html_e( 'Found a bug or plugin conflict', 'kmbk-license-engine' ); ?></label>
+					<label><input type="radio" name="kmbkle_fb_reason" value="found_alternative" /> <?php esc_html_e( 'Switched to another solution', 'kmbk-license-engine' ); ?></label>
+					<label><input type="radio" name="kmbkle_fb_reason" value="other" /> <?php esc_html_e( 'Other', 'kmbk-license-engine' ); ?></label>
+				</div>
+				<textarea class="kmbkle-fb-details" rows="2" style="width:100%;margin-bottom:12px;" placeholder="<?php esc_attr_e( 'Optional details...', 'kmbk-license-engine' ); ?>"></textarea>
+				<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+					<a href="#" class="kmbkle-fb-skip" style="font-size:12px;color:#64748b;"><?php esc_html_e( 'Skip & Deactivate', 'kmbk-license-engine' ); ?></a>
+					<div>
+						<button type="button" class="button kmbkle-fb-cancel"><?php esc_html_e( 'Cancel', 'kmbk-license-engine' ); ?></button>
+						<button type="button" class="button button-primary kmbkle-fb-submit"><?php esc_html_e( 'Submit & Deactivate', 'kmbk-license-engine' ); ?></button>
+					</div>
+				</div>
+			</div>
+		</div>
+		<script>
+		(function(){
+			var modal = document.getElementById('<?php echo esc_js( $modal_id ); ?>');
+			var row = document.querySelector('tr[data-plugin="<?php echo $basename; ?>"] .deactivate a');
+			if (!modal || !row) return;
+			var targetHref = row.getAttribute('href');
+			row.addEventListener('click', function(e){
+				e.preventDefault();
+				modal.style.display = 'flex';
+			});
+			modal.querySelector('.kmbkle-fb-cancel').addEventListener('click', function(){ modal.style.display = 'none'; });
+			modal.querySelector('.kmbkle-fb-skip').addEventListener('click', function(e){ e.preventDefault(); window.location.href = targetHref; });
+			modal.querySelector('.kmbkle-fb-submit').addEventListener('click', function(){
+				var checked = modal.querySelector('input[name="kmbkle_fb_reason"]:checked');
+				var details = modal.querySelector('.kmbkle-fb-details').value || '';
+				fetch('<?php echo $endpoint; ?>', {
+					method: 'POST',
+					headers: {'Content-Type': 'application/json'},
+					body: JSON.stringify({
+						product: '<?php echo $slug; ?>',
+						license_key: '<?php echo $lic_key; ?>',
+						domain: '<?php echo $domain; ?>',
+						version: '<?php echo $version; ?>',
+						wp_version: '<?php echo $wp_ver; ?>',
+						php_version: '<?php echo $php_ver; ?>',
+						reason: checked ? checked.value : 'other',
+						details: details
+					})
+				}).catch(function(){}).finally(function(){ window.location.href = targetHref; });
+			});
+		})();
+		</script>
+		<?php
+	}
+
+	/**
+	 * Render a drop-in License Activation widget inside your plugin or theme's Settings page.
 	 */
 	public function render_license_form(): void {
 		$notice = '';
@@ -244,14 +404,299 @@ class KMBKLicenseEngineClient {
 							esc_html( strtoupper( (string) ( $status['tier'] ?? 'PRO' ) ) ),
 							! empty( $status['expires_at'] ) ? esc_html( (string) $status['expires_at'] ) : esc_html__( 'Lifetime', 'kmbk-license-engine' )
 						);
+						if ( ! empty( $status['is_staging'] ) ) {
+							echo ' • <strong>' . esc_html__( 'Staging Site (Exempt)', 'kmbk-license-engine' ) . '</strong>';
+						}
 					} else {
-						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features.', 'kmbk-license-engine' );
+						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features and automatic updates.', 'kmbk-license-engine' );
 					}
 					?>
 				</p>
 			</form>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Hook into WordPress's native plugin update checker (also populates `no_update` so native WP auto-updates work).
+	 *
+	 * @param mixed $transient Update plugins transient.
+	 * @return mixed
+	 */
+	public function inject_plugin_update( $transient ) {
+		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+			return $transient;
+		}
+
+		$remote = $this->fetch_update_info();
+		if ( ! is_array( $remote ) || empty( $remote['version'] ) ) {
+			return $transient;
+		}
+
+		$item = (object) array(
+			'id'             => $this->server_url . $this->product,
+			'slug'           => $this->product,
+			'plugin'         => $this->plugin_basename,
+			'new_version'    => (string) $remote['version'],
+			'url'            => (string) ( $remote['homepage'] ?? '' ),
+			'package'        => (string) ( $remote['download_url'] ?? '' ),
+			'icons'          => is_array( $remote['icons'] ?? null ) ? $remote['icons'] : array(),
+			'banners'        => is_array( $remote['banners'] ?? null ) ? $remote['banners'] : array(),
+			'requires'       => (string) ( $remote['requires'] ?? '6.0' ),
+			'tested'         => (string) ( $remote['tested'] ?? '6.7' ),
+			'requires_php'   => (string) ( $remote['requires_php'] ?? '7.4' ),
+			'upgrade_notice' => (string) ( $remote['upgrade_notice'] ?? '' ),
+		);
+
+		if ( version_compare( $this->version, (string) $remote['version'], '<' ) ) {
+			$transient->response[ $this->plugin_basename ] = $item;
+			unset( $transient->no_update[ $this->plugin_basename ] );
+		} else {
+			$transient->no_update[ $this->plugin_basename ] = $item;
+			unset( $transient->response[ $this->plugin_basename ] );
+		}
+
+		return $transient;
+	}
+
+	/**
+	 * Hook into WordPress's native theme update checker (also populates `no_update` for native WP auto-updates).
+	 *
+	 * @param mixed $transient Update themes transient.
+	 * @return mixed
+	 */
+	public function inject_theme_update( $transient ) {
+		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+			return $transient;
+		}
+
+		$remote = $this->fetch_update_info();
+		if ( ! is_array( $remote ) || empty( $remote['version'] ) ) {
+			return $transient;
+		}
+
+		$theme_data = array(
+			'theme'        => $this->theme_slug,
+			'new_version'  => (string) $remote['version'],
+			'url'          => (string) ( $remote['homepage'] ?? '' ),
+			'package'      => (string) ( $remote['download_url'] ?? '' ),
+			'requires'     => (string) ( $remote['requires'] ?? '6.0' ),
+			'requires_php' => (string) ( $remote['requires_php'] ?? '7.4' ),
+		);
+
+		if ( version_compare( $this->version, (string) $remote['version'], '<' ) ) {
+			$transient->response[ $this->theme_slug ] = $theme_data;
+			unset( $transient->no_update[ $this->theme_slug ] );
+		} else {
+			$transient->no_update[ $this->theme_slug ] = $theme_data;
+			unset( $transient->response[ $this->theme_slug ] );
+		}
+
+		return $transient;
+	}
+
+	/**
+	 * Refresh expired signed download URLs right before WP Upgrader downloads & verify optional SHA-256 checksum.
+	 *
+	 * @param bool|string|\WP_Error $reply    Existing reply.
+	 * @param string                $package  Package URL.
+	 * @param object                $upgrader WP_Upgrader instance.
+	 * @return bool|string|\WP_Error
+	 */
+	public function refresh_and_verify_download( $reply, string $package, $upgrader ) {
+		if ( false !== $reply || '' === $package ) {
+			return $reply;
+		}
+
+		$expected_prefix = $this->server_url . 'wp-json/kmbk-license-engine/v1/download';
+		if ( 0 !== strpos( $package, $expected_prefix ) ) {
+			return $reply;
+		}
+
+		$query_str = (string) wp_parse_url( $package, PHP_URL_QUERY );
+		$params    = array();
+		parse_str( $query_str, $params );
+		if ( (string) ( $params['product'] ?? '' ) !== $this->product ) {
+			return $reply;
+		}
+
+		$fresh_url = $package;
+		$sha256    = '';
+
+		// If the signed URL is expired or expires within 2 minutes, fetch a fresh signed URL from /update-check.
+		$exp = (int) ( $params['expires'] ?? 0 );
+		if ( $exp < ( time() + 120 ) ) {
+			$fresh = $this->fetch_update_info( true );
+			if ( is_array( $fresh ) && ! empty( $fresh['download_url'] ) ) {
+				$fresh_url = (string) $fresh['download_url'];
+				$sha256    = (string) ( $fresh['sha256'] ?? '' );
+			}
+		} else {
+			$cached = get_transient( 'kmbkle_upd_' . $this->product );
+			if ( is_array( $cached ) && ! empty( $cached['sha256'] ) ) {
+				$sha256 = (string) $cached['sha256'];
+			}
+		}
+
+		if ( $fresh_url === $package && '' === $sha256 ) {
+			return $reply;
+		}
+
+		if ( ! function_exists( 'download_url' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+
+		$tmp = download_url( $fresh_url, 300 );
+		if ( is_wp_error( $tmp ) ) {
+			return $tmp;
+		}
+
+		if ( '' !== $sha256 ) {
+			$actual = (string) ( @hash_file( 'sha256', $tmp ) ?: '' );
+			if ( '' !== $actual && ! hash_equals( strtolower( $sha256 ), strtolower( $actual ) ) ) {
+				@unlink( $tmp );
+				return new \WP_Error( 'kmbkle_sha256_mismatch', __( 'Downloaded release archive failed SHA-256 integrity verification.', 'kmbk-license-engine' ) );
+			}
+		}
+
+		return $tmp;
+	}
+
+	/**
+	 * Populate the "View version details" modal inside WordPress Plugins screen.
+	 *
+	 * @param mixed  $res    Existing result.
+	 * @param string $action API action.
+	 * @param object $args   Request args.
+	 * @return mixed
+	 */
+	public function plugin_info_modal( $res, string $action, object $args ) {
+		if ( 'plugin_information' !== $action || empty( $args->slug ) || $args->slug !== $this->product ) {
+			return $res;
+		}
+
+		$remote = $this->fetch_update_info();
+		if ( ! is_array( $remote ) || empty( $remote['version'] ) ) {
+			return $res;
+		}
+
+		$sections = array(
+			'changelog' => wp_kses_post( wpautop( (string) ( $remote['changelog'] ?? '' ) ) ),
+		);
+		if ( ! empty( $remote['description'] ) ) {
+			$sections['description'] = wp_kses_post( wpautop( (string) $remote['description'] ) );
+		}
+
+		return (object) array(
+			'name'           => (string) ( $remote['name'] ?? $this->product ),
+			'slug'           => $this->product,
+			'version'        => (string) $remote['version'],
+			'homepage'       => (string) ( $remote['homepage'] ?? '' ),
+			'requires'       => (string) ( $remote['requires'] ?? '6.0' ),
+			'tested'         => (string) ( $remote['tested'] ?? '6.7' ),
+			'requires_php'   => (string) ( $remote['requires_php'] ?? '7.4' ),
+			'last_updated'   => (string) ( $remote['last_updated'] ?? '' ),
+			'download_link'  => (string) ( $remote['download_url'] ?? '' ),
+			'upgrade_notice' => (string) ( $remote['upgrade_notice'] ?? '' ),
+			'icons'          => is_array( $remote['icons'] ?? null ) ? $remote['icons'] : array(),
+			'banners'        => is_array( $remote['banners'] ?? null ) ? $remote['banners'] : array(),
+			'sections'       => $sections,
+		);
+	}
+
+	/**
+	 * Fetch update info from KMBK License Engine server (cached 6 hours).
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private function fetch_update_info( bool $force_refresh = false ): ?array {
+		$cache_key = 'kmbkle_upd_' . $this->product;
+		if ( ! $force_refresh ) {
+			$cached = get_transient( $cache_key );
+			if ( is_array( $cached ) ) {
+				return $cached;
+			}
+		}
+
+		$state = $this->get_stored_state();
+		$args  = array(
+			'product'     => $this->product,
+			'license_key' => (string) ( $state['license_key'] ?? '' ),
+			'domain'      => $this->current_domain(),
+			'site_url'    => home_url( '/' ),
+			'instance_id' => (string) ( $state['instance_id'] ?? '' ),
+			'version'     => $this->version,
+			'wp_version'  => (string) get_bloginfo( 'version' ),
+			'php_version' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
+		);
+		if ( $this->beta ) {
+			$args['beta'] = 1;
+		}
+
+		$url      = add_query_arg( $args, $this->server_url . 'wp-json/kmbk-license-engine/v1/update-check' );
+		$response = wp_remote_get( $url, array( 'timeout' => 15 ) );
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return null;
+		}
+
+		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		if ( is_array( $data ) ) {
+			set_transient( $cache_key, $data, 6 * HOUR_IN_SECONDS );
+			return $data;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Verify Ed25519 signature on a license payload whenever `public_key` is configured and ext-sodium is present.
+	 *
+	 * @param array<string, mixed> $payload License payload.
+	 */
+	private function verify_payload_signature( array $payload ): bool {
+		if ( '' === $this->public_key ) {
+			return true;
+		}
+		if ( ! function_exists( 'sodium_crypto_sign_verify_detached' ) ) {
+			return true;
+		}
+
+		$sig_b64 = (string) ( $payload['signature'] ?? '' );
+		if ( '' === $sig_b64 || 'ed25519' !== (string) ( $payload['signature_alg'] ?? '' ) ) {
+			return false;
+		}
+
+		$sig = base64_decode( $sig_b64, true );
+		$pub = base64_decode( $this->public_key, true );
+		if ( ! is_string( $sig ) || ! is_string( $pub ) ) {
+			return false;
+		}
+		if ( strlen( $sig ) !== SODIUM_CRYPTO_SIGN_BYTES || strlen( $pub ) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES ) {
+			return false;
+		}
+
+		$entitlements = is_array( $payload['entitlements'] ?? null ) ? $payload['entitlements'] : array();
+		sort( $entitlements );
+		$covered = is_array( $payload['covered_products'] ?? null ) ? $payload['covered_products'] : array();
+		sort( $covered );
+
+		$message = implode(
+			'|',
+			array(
+				! empty( $payload['valid'] ) ? '1' : '0',
+				strtoupper( (string) ( $payload['license_key'] ?? '' ) ),
+				strtolower( (string) ( $payload['product'] ?? '' ) ),
+				strtolower( (string) ( $payload['tier'] ?? '' ) ),
+				implode( ',', $entitlements ),
+				implode( ',', $covered ),
+				strtolower( (string) ( $payload['domain'] ?? '' ) ),
+				(string) ( $payload['instance_id'] ?? '' ),
+				(string) ( $payload['expires_at'] ?? '' ),
+				(string) ( $payload['checked_at'] ?? '' ),
+			)
+		);
+
+		return sodium_crypto_sign_verify_detached( $sig, $message, $pub );
 	}
 
 	/**
@@ -280,10 +725,14 @@ class KMBKLicenseEngineClient {
 	 * @param array<string, mixed> $data Verified license payload.
 	 */
 	private function store_state( string $license_key, array $data ): void {
+		$prev        = $this->get_stored_state();
+		$instance_id = ! empty( $data['instance_id'] ) ? (string) $data['instance_id'] : (string) ( $prev['instance_id'] ?? '' );
+
 		update_option(
 			$this->option_key,
 			array(
 				'license_key'   => $license_key,
+				'instance_id'   => $instance_id,
 				'last_verified' => time(),
 				'data'          => $data,
 			),

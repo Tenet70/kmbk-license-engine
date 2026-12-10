@@ -11,11 +11,15 @@ namespace KMBKLicenseEngine;
 
 use KMBKLicenseEngine\Admin\AdminMenu;
 use KMBKLicenseEngine\Api\RestController;
+use KMBKLicenseEngine\Cli\WpCliCommands;
 use KMBKLicenseEngine\Database\ActivationRepository;
 use KMBKLicenseEngine\Database\LicenseRepository;
 use KMBKLicenseEngine\Database\ProductRepository;
+use KMBKLicenseEngine\Database\ReleaseRepository;
 use KMBKLicenseEngine\Database\Schema;
 use KMBKLicenseEngine\Emails\LicenseMailer;
+use KMBKLicenseEngine\Security\CryptoSigner;
+use KMBKLicenseEngine\Security\DomainHelper;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -29,6 +33,7 @@ final class Plugin {
 	public ProductRepository $products;
 	public LicenseRepository $licenses;
 	public ActivationRepository $activations;
+	public ReleaseRepository $releases_repo;
 	public LicenseMailer $mailer;
 
 	public static function instance(): self {
@@ -48,20 +53,28 @@ final class Plugin {
 
 		if ( get_option( 'kmbk_license_engine_db_version' ) !== KMBK_LICENSE_ENGINE_DB_VERSION ) {
 			Schema::create_tables();
+			CryptoSigner::get_keys();
 			update_option( 'kmbk_license_engine_db_version', KMBK_LICENSE_ENGINE_DB_VERSION );
 		}
 
-		$this->products    = new ProductRepository();
-		$this->licenses    = new LicenseRepository();
-		$this->activations = new ActivationRepository();
-		$this->mailer      = new LicenseMailer( $this->products );
+		$this->products      = new ProductRepository();
+		$this->licenses      = new LicenseRepository();
+		$this->activations   = new ActivationRepository();
+		$this->releases_repo = new ReleaseRepository();
+		$this->mailer        = new LicenseMailer( $this->products );
 
-		// Daily maintenance: expire overdue licenses & prune old logs (>90 days).
+		// Daily maintenance: expire overdue licenses, send expiry reminders, & prune old logs (>90 days).
 		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->licenses, 'expire_overdue' ) );
+		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->mailer, 'process_expiry_reminders' ) );
 		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->activations, 'prune_old_logs' ) );
 
-		// Core REST API endpoints (/activate, /deactivate, /verify).
+		// Core REST API endpoints (/activate, /deactivate, /verify, /trial, /feedback).
 		( new RestController( $this->products, $this->licenses, $this->activations ) )->register_hooks();
+
+		// WP-CLI commands.
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			WpCliCommands::register();
+		}
 
 		// Admin UI.
 		if ( is_admin() ) {
@@ -109,49 +122,68 @@ final class Plugin {
 	}
 
 	/**
-	 * Build standard JSON response payload for a verified/activated license.
+	 * Build standard cryptographically signed JSON response payload for a verified/activated license.
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function build_license_payload( object $license, object $product, string $domain = '' ): array {
-		return array(
-			'valid'        => true,
-			'license_key'  => $license->license_key,
-			'product'      => $product->slug,
-			'product_name' => $product->name,
-			'tier'         => $license->tier,
-			'entitlements' => $license->entitlements,
-			'status'       => $license->status,
-			'domain'       => $domain,
-			'activations'  => $this->activations->count_active_for_license( $license->id ),
-			'max_sites'    => $license->max_sites,
-			'expires_at'   => $license->expires_at,
-			'checked_at'   => gmdate( 'c' ),
+	public function build_license_payload( object $license, object $product, string $domain = '', ?object $activation = null ): array {
+		$covered = $this->products->get_covered_product_slugs( $license, $product );
+
+		$payload = array(
+			'valid'            => true,
+			'license_key'      => $license->license_key,
+			'product'          => $product->slug,
+			'product_name'     => $product->name,
+			'product_type'     => $product->product_type,
+			'covered_products' => $covered,
+			'tier'             => $license->tier,
+			'entitlements'     => $license->entitlements,
+			'status'           => $license->status,
+			'is_trial'         => ! empty( $license->is_trial ),
+			'beta_opt_in'      => ! empty( $license->beta_opt_in ),
+			'domain'           => $domain,
+			'site_path'        => $activation ? (string) ( $activation->site_path ?? '' ) : '',
+			'instance_id'      => $activation ? (string) ( $activation->instance_id ?? '' ) : '',
+			'is_staging'       => $activation ? ! empty( $activation->is_staging ) : false,
+			'activations'      => $this->activations->count_active_for_license( $license->id, true ),
+			'max_sites'        => $license->max_sites,
+			'expires_at'       => $license->expires_at,
+			'renewal_url'      => $product->renewal_url ? add_query_arg( 'license_key', rawurlencode( (string) $license->license_key ), $product->renewal_url ) : '',
+			'upgrade_url'      => $product->upgrade_url ? add_query_arg( 'license_key', rawurlencode( (string) $license->license_key ), $product->upgrade_url ) : '',
+			'checked_at'       => gmdate( 'c' ),
 		);
+
+		return CryptoSigner::sign_payload( $payload );
 	}
 
 	/**
 	 * Normalize a domain or URL to canonical lowercase host (strips http/https, www., path, port).
 	 */
 	public static function normalize_domain( string $input ): string {
-		$input = trim( strtolower( $input ) );
-		if ( '' === $input ) {
-			return '';
-		}
-
-		if ( false === strpos( $input, '://' ) ) {
-			$input = 'https://' . $input;
-		}
-
-		$host = (string) wp_parse_url( $input, PHP_URL_HOST );
-		$host = preg_replace( '/^www\./', '', $host );
-		return sanitize_text_field( (string) $host );
+		$parsed = DomainHelper::parse_site( $input );
+		return $parsed['domain'];
 	}
 
 	/**
-	 * Return client IP address safely.
+	 * Return client IP address safely (supports Cloudflare / reverse-proxy headers when trusted in Settings).
 	 */
 	public static function get_client_ip(): string {
+		$trust_proxy = ! empty( self::instance()->get_setting( 'trust_proxy_headers', 0 ) );
+
+		if ( $trust_proxy ) {
+			$candidates = array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' );
+			foreach ( $candidates as $header ) {
+				if ( empty( $_SERVER[ $header ] ) ) {
+					continue;
+				}
+				$raw   = sanitize_text_field( wp_unslash( $_SERVER[ $header ] ) );
+				$first = trim( explode( ',', $raw )[0] );
+				if ( filter_var( $first, FILTER_VALIDATE_IP ) ) {
+					return $first;
+				}
+			}
+		}
+
 		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 		return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
 	}

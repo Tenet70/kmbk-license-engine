@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace KMBKLicenseEngine;
 
 use KMBKLicenseEngine\Database\Schema;
+use KMBKLicenseEngine\Security\CryptoSigner;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -19,6 +20,7 @@ final class Activator {
 
 	public static function activate(): void {
 		Schema::create_tables();
+		CryptoSigner::get_keys();
 		self::seed_default_options();
 
 		if ( ! wp_next_scheduled( 'kmbk_license_engine_daily_maintenance' ) ) {
@@ -39,28 +41,41 @@ final class Activator {
 	}
 
 	private static function seed_default_options(): void {
-		if ( false !== get_option( 'kmbk_license_engine_settings' ) ) {
+		$defaults = array(
+			'api_secret_key'           => 'kmbkle_live_' . wp_generate_password( 32, false, false ),
+			'key_prefix'               => 'KMBK',
+			'rate_limit_per_minute'    => 60,
+			'exempt_staging_domains'   => 1,
+			'custom_staging_patterns'  => '',
+			'blocked_domains_ips'      => '',
+			'trust_proxy_headers'      => 0,
+			'enable_woocommerce'       => 1,
+			'revoke_on_wc_refund'      => 1,
+			'stripe_webhook_secret'    => '',
+			'paypal_webhook_token'     => '',
+			'paypal_client_id'         => '',
+			'paypal_client_secret'     => '',
+			'paypal_webhook_id'        => '',
+			'paypal_sandbox'           => 0,
+			'send_delivery_email'      => 1,
+			'enable_expiry_reminders'  => 1,
+			'reminder_schedule_days'   => '30, 7, 0, -7',
+			'reminder_email_subject'   => __( 'Action Required: Your {product_name} License ({days_remaining})', 'kmbk-license-engine' ),
+			'reminder_email_body'      => __( "Hi {customer_name},\n\nThis is a reminder about your {product_name} ({tier}) license key:\n\nLicense Key: {license_key}\nExpires: {expires_at}\nStatus: {days_remaining}\n\nRenew now to keep receiving updates and Pro features:\n{renewal_url}\n\nManage your licenses anytime:\n{portal_url}\n\nBest,\n{site_name}", 'kmbk-license-engine' ),
+			'email_from_name'          => get_bloginfo( 'name' ),
+			'email_from_address'       => get_option( 'admin_email' ),
+			'email_subject'            => __( 'Your {product_name} License Key', 'kmbk-license-engine' ),
+			'email_body'               => __( "Hi {customer_name},\n\nThank you for purchasing {product_name} ({tier})!\n\nLicense Key: {license_key}\nMax Sites: {max_sites}\nExpires: {expires_at}\n\nManage your licenses and download the latest version anytime:\n{portal_url}\n\nBest,\n{site_name}", 'kmbk-license-engine' ),
+			'portal_page_id'           => 0,
+			'delete_data_on_uninstall' => 0,
+		);
+
+		$existing = get_option( 'kmbk_license_engine_settings' );
+		if ( false === $existing || ! is_array( $existing ) ) {
+			add_option( 'kmbk_license_engine_settings', $defaults );
 			return;
 		}
 
-		add_option(
-			'kmbk_license_engine_settings',
-			array(
-				'api_secret_key'           => 'kmbkle_live_' . wp_generate_password( 32, false, false ),
-				'key_prefix'               => 'KMBK',
-				'rate_limit_per_minute'    => 60,
-				'enable_woocommerce'       => 1,
-				'revoke_on_wc_refund'      => 1,
-				'stripe_webhook_secret'    => '',
-				'paypal_webhook_token'     => '',
-				'send_delivery_email'      => 1,
-				'email_from_name'          => get_bloginfo( 'name' ),
-				'email_from_address'       => get_option( 'admin_email' ),
-				'email_subject'            => __( 'Your {product_name} License Key', 'kmbk-license-engine' ),
-				'email_body'               => __( "Hi {customer_name},\n\nThank you for purchasing {product_name} ({tier})!\n\nLicense Key: {license_key}\nMax Sites: {max_sites}\nExpires: {expires_at}\n\nManage your licenses and download the latest version anytime:\n{portal_url}\n\nBest,\n{site_name}", 'kmbk-license-engine' ),
-				'portal_page_id'           => 0,
-				'delete_data_on_uninstall' => 0,
-			)
-		);
+		update_option( 'kmbk_license_engine_settings', array_merge( $defaults, $existing ) );
 	}
 }

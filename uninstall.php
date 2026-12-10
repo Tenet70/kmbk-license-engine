@@ -19,6 +19,8 @@ if ( empty( $kmbk_license_engine_settings['delete_data_on_uninstall'] ) ) {
 global $wpdb;
 
 $kmbk_license_engine_tables = array(
+	$wpdb->prefix . 'kmbkle_telemetry',
+	$wpdb->prefix . 'kmbkle_releases',
 	$wpdb->prefix . 'kmbkle_logs',
 	$wpdb->prefix . 'kmbkle_activations',
 	$wpdb->prefix . 'kmbkle_licenses',
@@ -31,5 +33,8 @@ foreach ( $kmbk_license_engine_tables as $kmbk_license_engine_table ) {
 }
 
 delete_option( 'kmbk_license_engine_settings' );
+delete_option( 'kmbk_license_engine_signing_keys' );
+delete_option( 'kmbk_license_engine_outbound_webhooks' );
+delete_option( 'kmbk_license_engine_github_configs' );
 delete_option( 'kmbk_license_engine_db_version' );
 delete_option( 'kmbk_license_engine_version' );

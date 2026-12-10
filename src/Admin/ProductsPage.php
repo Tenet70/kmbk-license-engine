@@ -1,6 +1,6 @@
 <?php
 /**
- * Admin CRUD Page for Licensed Software Products & SDK Integration Snippets.
+ * Admin CRUD Page for Licensed Software Products (Plugins, Themes, Apps & Bundles) & SDK Snippets.
  *
  * @package KMBKLicenseEngine\Admin
  */
@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace KMBKLicenseEngine\Admin;
 
 use KMBKLicenseEngine\Database\ProductRepository;
+use KMBKLicenseEngine\Security\CryptoSigner;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -57,34 +58,45 @@ class ProductsPage {
 		$data = array(
 			'name'                  => sanitize_text_field( (string) wp_unslash( $_POST['name'] ?? '' ) ),
 			'slug'                  => sanitize_title( (string) wp_unslash( $_POST['slug'] ?? '' ) ),
+			'product_type'          => sanitize_key( (string) wp_unslash( $_POST['product_type'] ?? 'plugin' ) ),
+			'bundle_products'       => sanitize_text_field( (string) wp_unslash( $_POST['bundle_products'] ?? '' ) ),
 			'key_prefix'            => sanitize_text_field( (string) wp_unslash( $_POST['key_prefix'] ?? $default_pref ) ),
+			'key_format'            => sanitize_text_field( (string) wp_unslash( $_POST['key_format'] ?? '' ) ),
 			'default_tier'          => sanitize_key( (string) wp_unslash( $_POST['default_tier'] ?? 'pro' ) ),
 			'default_max_sites'     => absint( $_POST['default_max_sites'] ?? 1 ),
 			'default_validity_days' => absint( $_POST['default_validity_days'] ?? 365 ),
+			'trial_days'            => absint( $_POST['trial_days'] ?? 0 ),
 			'entitlements'          => sanitize_text_field( (string) wp_unslash( $_POST['entitlements'] ?? '' ) ),
+			'renewal_url'           => esc_url_raw( (string) wp_unslash( $_POST['renewal_url'] ?? '' ) ),
+			'upgrade_url'           => esc_url_raw( (string) wp_unslash( $_POST['upgrade_url'] ?? '' ) ),
 		);
 
 		// Only update Pro metadata fields if they were submitted (prevents Free saves from wiping Pro values).
-		if ( isset( $_POST['latest_version'] ) ) {
-			$data['latest_version'] = sanitize_text_field( (string) wp_unslash( $_POST['latest_version'] ) );
+		$pro_text_fields = array( 'latest_version', 'requires_wp', 'tested_wp', 'requires_php', 'stripe_price_id' );
+		foreach ( $pro_text_fields as $f ) {
+			if ( isset( $_POST[ $f ] ) ) {
+				$data[ $f ] = sanitize_text_field( (string) wp_unslash( $_POST[ $f ] ) );
+			}
 		}
-		if ( isset( $_POST['requires_wp'] ) ) {
-			$data['requires_wp'] = sanitize_text_field( (string) wp_unslash( $_POST['requires_wp'] ) );
-		}
-		if ( isset( $_POST['tested_wp'] ) ) {
-			$data['tested_wp'] = sanitize_text_field( (string) wp_unslash( $_POST['tested_wp'] ) );
-		}
-		if ( isset( $_POST['requires_php'] ) ) {
-			$data['requires_php'] = sanitize_text_field( (string) wp_unslash( $_POST['requires_php'] ) );
+		if ( isset( $_POST['description'] ) ) {
+			$data['description'] = wp_kses_post( (string) wp_unslash( $_POST['description'] ) );
 		}
 		if ( isset( $_POST['changelog'] ) ) {
 			$data['changelog'] = wp_kses_post( (string) wp_unslash( $_POST['changelog'] ) );
 		}
+		if ( isset( $_POST['upgrade_notice'] ) ) {
+			$data['upgrade_notice'] = sanitize_textarea_field( (string) wp_unslash( $_POST['upgrade_notice'] ) );
+		}
+		foreach ( array( 'icon_url', 'banner_url', 'homepage_url' ) as $url_field ) {
+			if ( isset( $_POST[ $url_field ] ) ) {
+				$data[ $url_field ] = esc_url_raw( (string) wp_unslash( $_POST[ $url_field ] ) );
+			}
+		}
 		if ( isset( $_POST['wc_product_id'] ) ) {
 			$data['wc_product_id'] = absint( $_POST['wc_product_id'] );
 		}
-		if ( isset( $_POST['stripe_price_id'] ) ) {
-			$data['stripe_price_id'] = sanitize_text_field( (string) wp_unslash( $_POST['stripe_price_id'] ) );
+		if ( isset( $_POST['tier_mappings'] ) ) {
+			$data['tier_mappings'] = sanitize_textarea_field( (string) wp_unslash( $_POST['tier_mappings'] ) );
 		}
 
 		if ( $product_id > 0 ) {
@@ -99,7 +111,7 @@ class ProductsPage {
 		if ( ! is_wp_error( $result ) && $product_id > 0 ) {
 			/**
 			 * Fired after a product is created or updated in WP Admin.
-			 * KMBK License Engine Pro hooks here to process uploaded .zip release files.
+			 * KMBK License Engine Pro hooks here to process uploaded .zip release files & GitHub sync config.
 			 *
 			 * @param int                  $product_id Saved product ID.
 			 * @param array<string, mixed> $data       Sanitized product payload.
@@ -133,8 +145,8 @@ class ProductsPage {
 			AdminMenu::render_header(
 				$has_rel ? __( 'Products & Releases', 'kmbk-license-engine' ) : __( 'Products', 'kmbk-license-engine' ),
 				$has_rel
-					? __( 'Define your software products, feature flags, and upload protected .zip releases.', 'kmbk-license-engine' )
-					: __( 'Define your software products, license key defaults, and feature flags.', 'kmbk-license-engine' )
+					? __( 'Define plugins, themes, apps, or all-access bundles, map WooCommerce variations, and publish protected .zip releases.', 'kmbk-license-engine' )
+					: __( 'Define your software products, bundles, key formats, trials, and feature flags.', 'kmbk-license-engine' )
 			);
 			?>
 
@@ -154,7 +166,7 @@ class ProductsPage {
 				<thead>
 					<tr>
 						<th><?php esc_html_e( 'Product', 'kmbk-license-engine' ); ?></th>
-						<th><?php esc_html_e( 'Slug', 'kmbk-license-engine' ); ?></th>
+						<th><?php esc_html_e( 'Slug / Type', 'kmbk-license-engine' ); ?></th>
 						<?php do_action( 'kmbk_license_engine_products_table_header_extra' ); ?>
 						<th><?php esc_html_e( 'Defaults', 'kmbk-license-engine' ); ?></th>
 						<th><?php esc_html_e( 'Actions', 'kmbk-license-engine' ); ?></th>
@@ -162,12 +174,25 @@ class ProductsPage {
 				</thead>
 				<tbody>
 					<?php if ( empty( $items ) ) : ?>
-						<tr><td colspan="<?php echo $has_rel ? '6' : '4'; ?>"><?php esc_html_e( 'No products yet. Add your first plugin, theme, or app!', 'kmbk-license-engine' ); ?></td></tr>
+						<tr><td colspan="<?php echo $has_rel ? '6' : '4'; ?>"><?php esc_html_e( 'No products yet. Add your first plugin, theme, app, or bundle!', 'kmbk-license-engine' ); ?></td></tr>
 					<?php else : ?>
 						<?php foreach ( $items as $p ) : ?>
 							<tr>
-								<td><strong><?php echo esc_html( $p->name ); ?></strong></td>
-								<td><code><?php echo esc_html( $p->slug ); ?></code></td>
+								<td>
+									<strong><?php echo esc_html( $p->name ); ?></strong>
+									<?php if ( 'bundle' === $p->product_type && ! empty( $p->bundle_products ) ) : ?>
+										<div style="font-size:11px;color:#475569;margin-top:2px;">
+											<?php esc_html_e( 'Unlocks:', 'kmbk-license-engine' ); ?> <code><?php echo esc_html( implode( ', ', $p->bundle_products ) ); ?></code>
+										</div>
+									<?php endif; ?>
+								</td>
+								<td>
+									<code><?php echo esc_html( $p->slug ); ?></code><br />
+									<span class="kmbkle-badge"><?php echo esc_html( strtoupper( (string) $p->product_type ) ); ?></span>
+									<?php if ( (int) $p->trial_days > 0 ) : ?>
+										<span class="kmbkle-badge kmbkle-badge--warn"><?php echo esc_html( $p->trial_days . 'd trial' ); ?></span>
+									<?php endif; ?>
+								</td>
 								<?php do_action( 'kmbk_license_engine_products_table_cell_extra', $p ); ?>
 								<td>
 									<?php
@@ -193,6 +218,8 @@ class ProductsPage {
 
 	private function render_form( ?object $p ): void {
 		$default_prefix = strtoupper( (string) kmbk_license_engine()->get_setting( 'key_prefix', 'KMBK' ) ) ?: 'KMBK';
+		$pub_key        = CryptoSigner::get_public_key();
+		$ptype          = $p ? (string) $p->product_type : 'plugin';
 		?>
 		<div class="wrap kmbkle-admin-wrap">
 			<?php AdminMenu::render_header( $p ? __( 'Edit Product', 'kmbk-license-engine' ) : __( 'Add New Product', 'kmbk-license-engine' ) ); ?>
@@ -208,28 +235,45 @@ class ProductsPage {
 						<td><input type="text" id="kmbkle_name" name="name" class="regular-text" value="<?php echo esc_attr( $p ? $p->name : '' ); ?>" placeholder="<?php esc_attr_e( 'My Plugin Pro', 'kmbk-license-engine' ); ?>" required /></td>
 					</tr>
 					<tr>
-						<th><label for="kmbkle_slug"><?php esc_html_e( 'Product Slug', 'kmbk-license-engine' ); ?></label></th>
+						<th><label for="kmbkle_slug"><?php esc_html_e( 'Product Slug & Type', 'kmbk-license-engine' ); ?></label></th>
 						<td>
 							<input type="text" id="kmbkle_slug" name="slug" class="regular-text" value="<?php echo esc_attr( $p ? $p->slug : '' ); ?>" placeholder="my-plugin-pro" />
-							<p class="description"><?php esc_html_e( 'Must match the product slug passed to KMBKLicenseEngineClient.', 'kmbk-license-engine' ); ?></p>
+							<select name="product_type" style="margin-left:8px;">
+								<option value="plugin" <?php selected( $ptype, 'plugin' ); ?>><?php esc_html_e( 'WordPress Plugin', 'kmbk-license-engine' ); ?></option>
+								<option value="theme" <?php selected( $ptype, 'theme' ); ?>><?php esc_html_e( 'WordPress Theme', 'kmbk-license-engine' ); ?></option>
+								<option value="app" <?php selected( $ptype, 'app' ); ?>><?php esc_html_e( 'PHP / SaaS App', 'kmbk-license-engine' ); ?></option>
+								<option value="bundle" <?php selected( $ptype, 'bundle' ); ?>><?php esc_html_e( 'Product Bundle / All-Access Pass', 'kmbk-license-engine' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'Slug must match the product slug passed to KMBKLicenseEngineClient.', 'kmbk-license-engine' ); ?></p>
 						</td>
 					</tr>
 					<tr>
-						<th><label for="kmbkle_prefix"><?php esc_html_e( 'License Key Prefix', 'kmbk-license-engine' ); ?></label></th>
+						<th><label for="kmbkle_bundle_products"><?php esc_html_e( 'Bundle / All-Access Covered Slugs', 'kmbk-license-engine' ); ?></label></th>
 						<td>
-							<input type="text" id="kmbkle_prefix" name="key_prefix" value="<?php echo esc_attr( $p ? $p->key_prefix : $default_prefix ); ?>" style="width:120px;text-transform:uppercase;" maxlength="12" placeholder="KMBK" />
-							<span class="description">e.g. <code><?php echo esc_html( $default_prefix ); ?>-XXXX-XXXX-XXXX-XXXX</code></span>
+							<input type="text" id="kmbkle_bundle_products" name="bundle_products" class="large-text" value="<?php echo esc_attr( $p ? implode( ', ', $p->bundle_products ) : '' ); ?>" placeholder="my-plugin-a, my-plugin-b (or * for all products)" />
+							<p class="description"><?php esc_html_e( 'Optional. Comma-separated product slugs that keys for this product can also activate (use * for an All-Access Pass).', 'kmbk-license-engine' ); ?></p>
 						</td>
 					</tr>
 					<tr>
-						<th><label for="kmbkle_tier"><?php esc_html_e( 'Default License Tier & Limits', 'kmbk-license-engine' ); ?></label></th>
+						<th><label for="kmbkle_prefix"><?php esc_html_e( 'License Key Prefix & Format', 'kmbk-license-engine' ); ?></label></th>
 						<td>
-							<input type="text" id="kmbkle_tier" name="default_tier" value="<?php echo esc_attr( $p ? $p->default_tier : 'pro' ); ?>" style="width:120px;" placeholder="pro" />
-							<label style="margin-left:10px;"><?php esc_html_e( 'Max Sites (0 = unlimited):', 'kmbk-license-engine' ); ?>
-								<input type="number" name="default_max_sites" min="0" value="<?php echo esc_attr( (string) ( $p ? $p->default_max_sites : 1 ) ); ?>" style="width:80px;" />
+							<input type="text" id="kmbkle_prefix" name="key_prefix" value="<?php echo esc_attr( $p ? $p->key_prefix : $default_prefix ); ?>" style="width:110px;text-transform:uppercase;" maxlength="12" placeholder="KMBK" />
+							<input type="text" name="key_format" value="<?php echo esc_attr( $p ? $p->key_format : '' ); ?>" style="width:280px;margin-left:8px;font-family:monospace;" placeholder="{PREFIX}-XXXX-XXXX-XXXX-XXXX" />
+							<p class="description"><?php esc_html_e( 'Optional custom format: {PREFIX} = prefix, X = alphanumeric, A = letter, 9 = digit.', 'kmbk-license-engine' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><label for="kmbkle_tier"><?php esc_html_e( 'Default Tier, Seats, Validity & Trials', 'kmbk-license-engine' ); ?></label></th>
+						<td>
+							<input type="text" id="kmbkle_tier" name="default_tier" value="<?php echo esc_attr( $p ? $p->default_tier : 'pro' ); ?>" style="width:110px;" placeholder="pro" />
+							<label style="margin-left:10px;"><?php esc_html_e( 'Max Sites (0 = ∞):', 'kmbk-license-engine' ); ?>
+								<input type="number" name="default_max_sites" min="0" value="<?php echo esc_attr( (string) ( $p ? $p->default_max_sites : 1 ) ); ?>" style="width:72px;" />
 							</label>
-							<label style="margin-left:10px;"><?php esc_html_e( 'Validity Days (0 = lifetime):', 'kmbk-license-engine' ); ?>
-								<input type="number" name="default_validity_days" min="0" value="<?php echo esc_attr( (string) ( $p ? $p->default_validity_days : 365 ) ); ?>" style="width:90px;" />
+							<label style="margin-left:10px;"><?php esc_html_e( 'Days (0 = lifetime):', 'kmbk-license-engine' ); ?>
+								<input type="number" name="default_validity_days" min="0" value="<?php echo esc_attr( (string) ( $p ? $p->default_validity_days : 365 ) ); ?>" style="width:80px;" />
+							</label>
+							<label style="margin-left:10px;"><?php esc_html_e( 'Free Trial Days (0 = off):', 'kmbk-license-engine' ); ?>
+								<input type="number" name="trial_days" min="0" value="<?php echo esc_attr( (string) ( $p ? $p->trial_days : 0 ) ); ?>" style="width:72px;" />
 							</label>
 						</td>
 					</tr>
@@ -240,10 +284,18 @@ class ProductsPage {
 							<p class="description"><?php esc_html_e( 'Comma-separated feature keys returned by /verify so your plugin or app can toggle Pro features cleanly.', 'kmbk-license-engine' ); ?></p>
 						</td>
 					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Renewal & Upgrade Checkout URLs', 'kmbk-license-engine' ); ?></th>
+						<td>
+							<input type="url" name="renewal_url" class="regular-text" value="<?php echo esc_attr( $p ? $p->renewal_url : '' ); ?>" placeholder="https://yoursite.com/checkout/?renew=1" />
+							<input type="url" name="upgrade_url" class="regular-text" style="margin-left:8px;" value="<?php echo esc_attr( $p ? $p->upgrade_url : '' ); ?>" placeholder="https://yoursite.com/pricing/" />
+							<p class="description"><?php esc_html_e( 'Shown in expiry reminder emails, Customer Portal buttons, and API responses (license_key is appended automatically).', 'kmbk-license-engine' ); ?></p>
+						</td>
+					</tr>
 					<?php
 					/**
-					 * Allow KMBK License Engine Pro to render protected .zip Release, Compatibility, Changelog,
-					 * and WooCommerce/Stripe checkout mapping fields.
+					 * Allow KMBK License Engine Pro to render protected .zip Release, History, Compatibility,
+					 * Icons/Banners, GitHub Sync, and WooCommerce Variation / Stripe Tier Mapping fields.
 					 *
 					 * @param object|null $p Product object when editing, or null for new product.
 					 */
@@ -254,7 +306,7 @@ class ProductsPage {
 				<?php if ( ! kmbk_license_engine()->is_pro() ) : ?>
 					<p class="description" style="margin:8px 0 14px;padding:10px 14px;background:#f8fafc;border-left:3px solid #38bdf8;border-radius:4px;">
 						<strong><?php esc_html_e( 'KMBK License Engine Pro:', 'kmbk-license-engine' ); ?></strong>
-						<?php esc_html_e( 'Upload protected .zip releases for 1-click WordPress auto-updates and map WooCommerce Product IDs or Stripe Price IDs on each product.', 'kmbk-license-engine' ); ?>
+						<?php esc_html_e( 'Upload protected .zip releases (local or S3/R2), sync GitHub stable & beta releases, and map WooCommerce Product Variations or Stripe Price IDs on each product.', 'kmbk-license-engine' ); ?>
 					</p>
 				<?php endif; ?>
 
@@ -263,8 +315,14 @@ class ProductsPage {
 
 			<?php if ( $p ) : ?>
 				<div class="kmbkle-panel" style="margin-top:20px;">
-					<h2><?php esc_html_e( 'Drop-In Client SDK Snippet (Paste into Your Plugin)', 'kmbk-license-engine' ); ?></h2>
-					<pre class="kmbkle-code-block"><?php echo esc_html( "require_once __DIR__ . '/KMBKLicenseEngineClient.php';\n\n\$license = new KMBKLicenseEngineClient( array(\n\t'server_url'  => '" . esc_url_raw( home_url( '/' ) ) . "',\n\t'product'     => '" . $p->slug . "',\n\t'plugin_file' => __FILE__,\n\t'version'     => '1.0.0',\n) );\n\n// Gate Pro features anywhere in your plugin:\nif ( \$license->is_pro() ) {\n\t// Load Pro modules\n}" ); ?></pre>
+					<h2><?php esc_html_e( 'Drop-In Client SDK Snippet (Paste into Your Plugin or Theme)', 'kmbk-license-engine' ); ?></h2>
+					<?php
+					$type_line   = 'theme' === $p->product_type
+						? "\t'type'        => 'theme',\n\t'theme_slug'  => '" . $p->slug . "',\n"
+						: "\t'type'        => 'plugin',\n\t'plugin_file' => __FILE__,\n";
+					$pubkey_line = '' !== $pub_key ? "\t'public_key'  => '" . $pub_key . "',\n" : '';
+					?>
+					<pre class="kmbkle-code-block"><?php echo esc_html( "require_once __DIR__ . '/KMBKLicenseEngineClient.php';\n\n\$license = new KMBKLicenseEngineClient( array(\n\t'server_url'  => '" . esc_url_raw( home_url( '/' ) ) . "',\n\t'product'     => '" . $p->slug . "',\n" . $type_line . "\t'version'     => '1.0.0',\n" . $pubkey_line . ") );\n\n// Gate Pro features anywhere:\nif ( \$license->is_pro() ) {\n\t// Load Pro modules\n}" ); ?></pre>
 				</div>
 			<?php endif; ?>
 		</div>

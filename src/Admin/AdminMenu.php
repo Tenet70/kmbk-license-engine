@@ -100,7 +100,7 @@ class AdminMenu {
 		<div class="kmbkle-banner">
 			<div>
 				<div class="kmbkle-eyebrow">
-					KMBK_LICENSE_ENGINE
+					<?php esc_html_e( 'KMBK License Engine', 'kmbk-license-engine' ); ?>
 					<span class="kmbkle-pill">v<?php echo esc_html( KMBK_LICENSE_ENGINE_VERSION ); ?></span>
 					<?php if ( kmbk_license_engine()->is_pro() ) : ?>
 						<span class="kmbkle-pro-pill">PRO</span>

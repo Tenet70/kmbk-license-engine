@@ -156,11 +156,28 @@ class ProductsPage {
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Product deleted.', 'kmbk-license-engine' ); ?></p></div>
 			<?php endif; ?>
 
-			<p>
+			<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0;">
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=kmbk-license-engine-products&action=new' ) ); ?>" class="button button-primary">
 					+ <?php esc_html_e( 'Add New Product', 'kmbk-license-engine' ); ?>
 				</a>
-			</p>
+				<?php
+				/**
+				 * Allow Pro add-on to render extra toolbar buttons (e.g. Import WooCommerce Products).
+				 *
+				 * @param array<int, object> $items Existing License Engine products.
+				 */
+				do_action( 'kmbk_license_engine_products_toolbar_extra', $items );
+				?>
+			</div>
+
+			<?php
+			/**
+			 * Allow Pro add-on to render panels above the Products table (e.g. WooCommerce importer drawer).
+			 *
+			 * @param array<int, object> $items Existing License Engine products.
+			 */
+			do_action( 'kmbk_license_engine_products_before_table', $items );
+			?>
 
 			<table class="wp-list-table widefat fixed striped">
 				<thead>

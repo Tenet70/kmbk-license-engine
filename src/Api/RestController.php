@@ -179,7 +179,7 @@ class RestController {
 		do_action( 'kmbk_license_engine_license_activated', $license, $activation, $product );
 
 		$payload = kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation );
-		return new \WP_REST_Response( $payload, 200 );
+		return $this->respond( $payload, 200 );
 	}
 
 	/**
@@ -215,7 +215,7 @@ class RestController {
 			do_action( 'kmbk_license_engine_license_deactivated', $license, $domain, $site_path );
 		}
 
-		return new \WP_REST_Response(
+		return $this->respond(
 			array(
 				'success'     => true,
 				'deactivated' => $deactivated,
@@ -253,21 +253,21 @@ class RestController {
 
 		if ( DomainHelper::is_blocked( $domain, $ip ) ) {
 			$this->activations->log( 0, 'verify', $domain, $ip, 'blocked', 'Domain or IP is blocklisted' );
-			return new \WP_REST_Response( array( 'valid' => false, 'code' => 'domain_blocked' ), 200 );
+			return $this->respond( array( 'valid' => false, 'code' => 'domain_blocked' ), 200 );
 		}
 
 		$license = $this->licenses->find_by_key( $key );
 		if ( ! $license ) {
-			return new \WP_REST_Response( array( 'valid' => false, 'code' => 'invalid_license' ), 200 );
+			return $this->respond( array( 'valid' => false, 'code' => 'invalid_license' ), 200 );
 		}
 
 		$product = $this->products->find( $license->product_id );
 		if ( ! $product || ! $this->products->license_covers_product( $license, $product, $slug ) ) {
-			return new \WP_REST_Response( array( 'valid' => false, 'code' => 'product_mismatch' ), 200 );
+			return $this->respond( array( 'valid' => false, 'code' => 'product_mismatch' ), 200 );
 		}
 
 		if ( ! $this->licenses->is_valid( $license ) ) {
-			return new \WP_REST_Response(
+			return $this->respond(
 				array(
 					'valid'       => false,
 					'code'        => 'license_' . $license->status,
@@ -283,7 +283,7 @@ class RestController {
 		if ( '' !== $domain || '' !== $instance_id ) {
 			$activation = $this->activations->find_active_domain( $license->id, $domain, $site_path, $instance_id );
 			if ( ! $activation ) {
-				return new \WP_REST_Response(
+				return $this->respond(
 					array(
 						'valid' => false,
 						'code'  => 'domain_not_activated',
@@ -296,7 +296,7 @@ class RestController {
 
 		$this->activations->log( $license->id, 'verify', $domain . $site_path, $ip, 'ok', 'Verified' );
 
-		return new \WP_REST_Response( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation ), 200 );
+		return $this->respond( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation ), 200 );
 	}
 
 	/**
@@ -372,7 +372,7 @@ class RestController {
 		kmbk_license_engine()->mailer->send_license_email( $license );
 		$this->activations->log( $license->id, 'trial', $domain . $site_path, $ip, 'ok', 'Trial started (' . $product->trial_days . 'd)' );
 
-		return new \WP_REST_Response( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation ), 201 );
+		return $this->respond( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation ), 201 );
 	}
 
 	/**
@@ -420,8 +420,22 @@ class RestController {
 		);
 	}
 
+	/**
+	 * Build a non-cacheable REST response so page/proxy caches (e.g. LiteSpeed) never serve stale license status.
+	 *
+	 * @param array<string, mixed> $data   Response body.
+	 * @param int                  $status HTTP status code.
+	 */
+	private function respond( array $data, int $status = 200 ): \WP_REST_Response {
+		$response = new \WP_REST_Response( $data, $status );
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+		$response->header( 'Pragma', 'no-cache' );
+		$response->header( 'X-LiteSpeed-Cache-Control', 'no-cache' );
+		return $response;
+	}
+
 	private function error( string $code, string $message, int $status = 400 ): \WP_REST_Response {
-		return new \WP_REST_Response(
+		return $this->respond(
 			array(
 				'valid'   => false,
 				'code'    => $code,

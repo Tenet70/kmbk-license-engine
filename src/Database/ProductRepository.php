@@ -401,7 +401,7 @@ class ProductRepository {
 			$tier_mappings = self::parse_tier_mappings( $data['tier_mappings'] );
 		}
 
-		$prefix = strtoupper( (string) preg_replace( '/[^A-Z0-9]/', '', (string) ( $data['key_prefix'] ?? ( $existing ? $existing->key_prefix : 'KMBK' ) ) ) );
+		$prefix = strtoupper( (string) preg_replace( '/[^A-Z0-9]/i', '', (string) ( $data['key_prefix'] ?? ( $existing ? $existing->key_prefix : 'KMBK' ) ) ) );
 		if ( '' === $prefix ) {
 			$prefix = 'KMBK';
 		}

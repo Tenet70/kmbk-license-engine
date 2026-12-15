@@ -32,7 +32,7 @@ class LicenseRepository {
 		$alnum  = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 		$alpha  = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 		$digits = '23456789';
-		$prefix = strtoupper( (string) preg_replace( '/[^A-Z0-9]/', '', $prefix ) ) ?: 'KMBK';
+		$prefix = strtoupper( (string) preg_replace( '/[^A-Z0-9]/i', '', $prefix ) ) ?: 'KMBK';
 		$prefix = substr( $prefix, 0, 12 );
 
 		$format = trim( $format );
@@ -40,15 +40,17 @@ class LicenseRepository {
 			$format = '{PREFIX}-XXXX-XXXX-XXXX-XXXX';
 		}
 
-		// Protect literal prefix token before substituting placeholders.
-		$sentinel = "\x01PREFIX\x02";
+		// Protect literal prefix token with a single-byte sentinel that cannot collide with X/A/9 placeholders.
+		$sentinel = "\x01";
 		$work     = str_ireplace( '{PREFIX}', $sentinel, $format );
 		$out      = '';
 		$len      = strlen( $work );
 
 		for ( $i = 0; $i < $len; $i++ ) {
 			$ch = $work[ $i ];
-			if ( 'X' === $ch ) {
+			if ( $sentinel === $ch ) {
+				$out .= $prefix;
+			} elseif ( 'X' === $ch ) {
 				$out .= $alnum[ random_int( 0, strlen( $alnum ) - 1 ) ];
 			} elseif ( 'A' === $ch ) {
 				$out .= $alpha[ random_int( 0, strlen( $alpha ) - 1 ) ];
@@ -59,7 +61,7 @@ class LicenseRepository {
 			}
 		}
 
-		return strtoupper( str_replace( $sentinel, $prefix, $out ) );
+		return strtoupper( $out );
 	}
 
 	public function find( int $id ): ?object {
@@ -373,8 +375,15 @@ class LicenseRepository {
 			return new \WP_Error( 'kmbkle_invalid_product', __( 'A valid product is required to issue a license.', 'kmbk-license-engine' ) );
 		}
 
-		$prefix = (string) ( $data['key_prefix'] ?? $product->key_prefix ?: kmbk_license_engine()->get_setting( 'key_prefix', 'KMBK' ) );
-		$format = (string) ( $data['key_format'] ?? $product->key_format ?: '' );
+		$raw_prefix = isset( $data['key_prefix'] ) && '' !== trim( (string) $data['key_prefix'] )
+			? (string) $data['key_prefix']
+			: (string) $product->key_prefix;
+		$prefix     = '' !== trim( $raw_prefix )
+			? $raw_prefix
+			: (string) kmbk_license_engine()->get_setting( 'key_prefix', 'KMBK' );
+		$format     = isset( $data['key_format'] ) && '' !== trim( (string) $data['key_format'] )
+			? (string) $data['key_format']
+			: (string) $product->key_format;
 		$key    = ! empty( $data['license_key'] )
 			? strtoupper( sanitize_text_field( (string) $data['license_key'] ) )
 			: self::generate_key( $prefix, $format );

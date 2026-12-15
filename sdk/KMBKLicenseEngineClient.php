@@ -207,6 +207,15 @@ class KMBKLicenseEngineClient {
 					return $cached;
 				}
 			}
+
+			// Fallback to persisted wp_options state when transients are cleared or evicted.
+			$last_ok = (int) ( $state['last_verified'] ?? 0 );
+			$stored  = is_array( $state['data'] ?? null ) ? $state['data'] : array();
+			if ( ! empty( $stored['valid'] ) && ( time() - $last_ok ) < ( 12 * HOUR_IN_SECONDS ) && $this->verify_payload_signature( $stored ) ) {
+				$remaining = max( 60, ( 12 * HOUR_IN_SECONDS ) - ( time() - $last_ok ) );
+				set_transient( $this->cache_key, $stored, $remaining );
+				return $stored;
+			}
 		}
 
 		$remote = $this->api_post(
@@ -715,6 +724,14 @@ class KMBKLicenseEngineClient {
 
 		if ( is_wp_error( $response ) ) {
 			return $response;
+		}
+
+		$status_code = (int) wp_remote_retrieve_response_code( $response );
+		if ( 429 === $status_code || $status_code >= 500 ) {
+			return new \WP_Error(
+				'kmbkle_http_' . $status_code,
+				sprintf( __( 'Licensing server temporarily unavailable (HTTP %d).', 'kmbk-license-engine' ), $status_code )
+			);
 		}
 
 		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );

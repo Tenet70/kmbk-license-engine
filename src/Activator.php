@@ -45,6 +45,8 @@ final class Activator {
 			'api_secret_key'           => 'kmbkle_live_' . wp_generate_password( 32, false, false ),
 			'key_prefix'               => 'KMBK',
 			'rate_limit_per_minute'    => 60,
+			'expiry_grace_days'        => 14,
+			'expiry_free_fallback'     => 1,
 			'exempt_staging_domains'   => 1,
 			'custom_staging_patterns'  => '',
 			'blocked_domains_ips'      => '',

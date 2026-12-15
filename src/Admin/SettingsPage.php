@@ -58,6 +58,8 @@ class SettingsPage {
 			array(
 				'key_prefix'               => $key_prefix,
 				'rate_limit_per_minute'    => max( 10, absint( $_POST['rate_limit_per_minute'] ?? 60 ) ),
+				'expiry_grace_days'        => isset( $_POST['expiry_grace_days'] ) ? max( 0, absint( $_POST['expiry_grace_days'] ) ) : 14,
+				'expiry_free_fallback'     => ! empty( $_POST['expiry_free_fallback'] ) ? 1 : 0,
 				'exempt_staging_domains'   => ! empty( $_POST['exempt_staging_domains'] ) ? 1 : 0,
 				'custom_staging_patterns'  => sanitize_textarea_field( (string) wp_unslash( $_POST['custom_staging_patterns'] ?? '' ) ),
 				'blocked_domains_ips'      => sanitize_textarea_field( (string) wp_unslash( $_POST['blocked_domains_ips'] ?? '' ) ),
@@ -177,6 +179,22 @@ class SettingsPage {
 							<input type="checkbox" name="trust_proxy_headers" value="1" <?php checked( ! empty( $s['trust_proxy_headers'] ) ); ?> />
 							<?php esc_html_e( 'Trust Cloudflare / Proxy IP headers (CF-Connecting-IP, X-Forwarded-For)', 'kmbk-license-engine' ); ?>
 						</label>
+					</td>
+				</tr>
+				<tr>
+					<th><label for="kmbkle_expiry_grace_days"><?php esc_html_e( 'Expiry Grace Period & Fallback', 'kmbk-license-engine' ); ?></label></th>
+					<td>
+						<label>
+							<?php esc_html_e( 'Expiry Grace Period (Days):', 'kmbk-license-engine' ); ?>
+							<input type="number" id="kmbkle_expiry_grace_days" name="expiry_grace_days" min="0" value="<?php echo esc_attr( (string) ( array_key_exists( 'expiry_grace_days', $s ) ? (int) $s['expiry_grace_days'] : 14 ) ); ?>" style="width:80px;margin-left:6px;" />
+						</label>
+						<p style="margin-top:8px;">
+							<label>
+								<input type="checkbox" name="expiry_free_fallback" value="1" <?php checked( ! array_key_exists( 'expiry_free_fallback', $s ) || ! empty( $s['expiry_free_fallback'] ) ); ?> />
+								<?php esc_html_e( 'Downgrade to Free tier after grace period instead of hard-locking', 'kmbk-license-engine' ); ?>
+							</label>
+						</p>
+						<p class="description"><?php esc_html_e( 'Expired timed licenses keep Pro active during the grace period without purging registered site seats. After the grace period, sites either gracefully fall back to the Free tier (updates paused) or hard-lock. Renewing later automatically restores Pro on all existing seats.', 'kmbk-license-engine' ); ?></p>
 					</td>
 				</tr>
 				<tr>

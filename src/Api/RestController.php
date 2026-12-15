@@ -143,9 +143,10 @@ class RestController {
 			return $this->error( 'product_mismatch', __( 'This license key does not belong to this product.', 'kmbk-license-engine' ), 403 );
 		}
 
-		if ( ! $this->licenses->is_valid( $license ) ) {
-			$this->activations->log( $license->id, 'activate', $domain, $ip, 'inactive', 'Status: ' . $license->status );
-			return $this->error( 'license_' . $license->status, __( 'This license is no longer active or has expired.', 'kmbk-license-engine' ), 403 );
+		$lifecycle = $this->licenses->evaluate_lifecycle( $license );
+		if ( ! $lifecycle['pro_active'] ) {
+			$this->activations->log( $license->id, 'activate', $domain, $ip, 'inactive', 'Status: ' . $lifecycle['status'] );
+			return $this->error( 'license_' . $lifecycle['status'], __( 'This license is no longer active or has expired.', 'kmbk-license-engine' ), 403 );
 		}
 
 		$is_staging = DomainHelper::is_staging_or_local( $domain );
@@ -178,7 +179,7 @@ class RestController {
 
 		do_action( 'kmbk_license_engine_license_activated', $license, $activation, $product );
 
-		$payload = kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation );
+		$payload = kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation, $lifecycle );
 		return $this->respond( $payload, 200 );
 	}
 
@@ -266,15 +267,11 @@ class RestController {
 			return $this->respond( array( 'valid' => false, 'code' => 'product_mismatch' ), 200 );
 		}
 
-		if ( ! $this->licenses->is_valid( $license ) ) {
+		$lifecycle = $this->licenses->evaluate_lifecycle( $license );
+
+		if ( ! $lifecycle['pro_active'] && ! $lifecycle['is_fallback'] ) {
 			return $this->respond(
-				array(
-					'valid'       => false,
-					'code'        => 'license_' . $license->status,
-					'status'      => $license->status,
-					'expires_at'  => $license->expires_at,
-					'renewal_url' => $product->renewal_url ? add_query_arg( 'license_key', rawurlencode( (string) $license->license_key ), $product->renewal_url ) : '',
-				),
+				kmbk_license_engine()->build_license_payload( $license, $product, $domain, null, $lifecycle ),
 				200
 			);
 		}
@@ -285,8 +282,12 @@ class RestController {
 			if ( ! $activation ) {
 				return $this->respond(
 					array(
-						'valid' => false,
-						'code'  => 'domain_not_activated',
+						'valid'           => false,
+						'pro_active'      => false,
+						'updates_enabled' => false,
+						'status'          => $lifecycle['status'],
+						'grace_ends_at'   => $lifecycle['grace_ends_at'],
+						'code'            => 'domain_not_activated',
 					),
 					200
 				);
@@ -294,9 +295,11 @@ class RestController {
 			$this->activations->touch( (int) $activation->id, $version, $ip, $wp_version, $php_version );
 		}
 
-		$this->activations->log( $license->id, 'verify', $domain . $site_path, $ip, 'ok', 'Verified' );
+		$log_result = $lifecycle['in_grace_period'] ? 'grace_period' : ( $lifecycle['is_fallback'] ? 'expired_fallback' : 'ok' );
+		$log_note   = $lifecycle['in_grace_period'] ? 'Verified (Grace Period)' : ( $lifecycle['is_fallback'] ? 'Verified (Free Fallback)' : 'Verified' );
+		$this->activations->log( $license->id, 'verify', $domain . $site_path, $ip, $log_result, $log_note );
 
-		return $this->respond( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation ), 200 );
+		return $this->respond( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation, $lifecycle ), 200 );
 	}
 
 	/**

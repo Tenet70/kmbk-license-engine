@@ -118,13 +118,24 @@ class KMBKLicenseClientStandalone {
 		$state = $this->read_cache();
 		$key   = (string) ( $state['license_key'] ?? '' );
 		if ( '' === $key ) {
-			return array( 'valid' => false, 'tier' => 'free', 'entitlements' => array() );
+			return array(
+				'valid'           => false,
+				'pro_active'      => false,
+				'updates_enabled' => false,
+				'status'          => 'inactive',
+				'tier'            => 'free',
+				'entitlements'    => array(),
+				'grace_ends_at'   => null,
+			);
 		}
 
-		$last_ok = (int) ( $state['last_verified'] ?? 0 );
-		$data    = is_array( $state['data'] ?? null ) ? $state['data'] : array();
+		$last_ok   = (int) ( $state['last_verified'] ?? 0 );
+		$data      = is_array( $state['data'] ?? null ) ? $state['data'] : array();
+		$st_status = strtolower( (string) ( $data['status'] ?? '' ) );
+		$ttl       = 'expired_fallback' === $st_status ? min( 3600, $this->cache_ttl ) : $this->cache_ttl;
+		$is_usable = ! empty( $data['valid'] ) || ! empty( $data['pro_active'] ) || 'expired_fallback' === $st_status;
 
-		if ( ! $force_refresh && ! empty( $data['valid'] ) && ( time() - $last_ok ) < $this->cache_ttl && $this->verify_signature( $data ) ) {
+		if ( ! $force_refresh && $is_usable && ! $this->is_grace_window_elapsed( $data ) && ( time() - $last_ok ) < $ttl && $this->verify_signature( $data ) ) {
 			return $data;
 		}
 
@@ -141,41 +152,115 @@ class KMBKLicenseClientStandalone {
 		);
 
 		if ( ! empty( $remote['_network_error'] ) ) {
-			if ( ! empty( $data['valid'] ) && ( time() - $last_ok ) < $this->grace_ttl && $this->verify_signature( $data ) ) {
-				return $data;
+			if ( ! empty( $data ) && ( time() - $last_ok ) < $this->grace_ttl && $this->verify_signature( $data ) ) {
+				if ( $this->is_grace_window_elapsed( $data ) ) {
+					return array_merge(
+						$data,
+						array(
+							'valid'           => false,
+							'pro_active'      => false,
+							'updates_enabled' => false,
+							'status'          => 'expired_fallback',
+							'tier'            => 'free',
+							'entitlements'    => array(),
+						)
+					);
+				}
+				if ( $is_usable ) {
+					return $data;
+				}
 			}
-			return array( 'valid' => false, 'tier' => 'free', 'entitlements' => array(), 'code' => 'network_error' );
+			return array(
+				'valid'           => false,
+				'pro_active'      => false,
+				'updates_enabled' => false,
+				'status'          => 'offline',
+				'tier'            => 'free',
+				'entitlements'    => array(),
+				'grace_ends_at'   => null,
+				'code'            => 'network_error',
+			);
 		}
 
-		if ( ! empty( $remote['valid'] ) && $this->verify_signature( $remote ) ) {
+		$remote_status = strtolower( (string) ( $remote['status'] ?? '' ) );
+		$remote_pro    = array_key_exists( 'pro_active', $remote ) ? ! empty( $remote['pro_active'] ) : ! empty( $remote['valid'] );
+
+		if ( ( $remote_pro || 'expired_fallback' === $remote_status ) && $this->verify_signature( $remote ) ) {
 			$this->write_cache( $key, $remote );
 			return $remote;
 		}
 
 		return array(
-			'valid'        => false,
-			'tier'         => 'free',
-			'entitlements' => array(),
-			'code'         => (string) ( $remote['code'] ?? 'invalid' ),
+			'valid'           => false,
+			'pro_active'      => false,
+			'updates_enabled' => false,
+			'status'          => '' !== $remote_status ? $remote_status : 'invalid',
+			'tier'            => 'free',
+			'entitlements'    => array(),
+			'grace_ends_at'   => $remote['grace_ends_at'] ?? null,
+			'renewal_url'     => (string) ( $remote['renewal_url'] ?? '' ),
+			'code'            => (string) ( $remote['code'] ?? 'invalid' ),
 		);
 	}
 
-	public function is_pro(): bool {
+	public function is_pro_active(): bool {
 		$status = $this->get_status();
+		if ( array_key_exists( 'pro_active', $status ) ) {
+			return ! empty( $status['pro_active'] );
+		}
 		return ! empty( $status['valid'] );
+	}
+
+	public function is_pro(): bool {
+		return $this->is_pro_active();
+	}
+
+	public function is_in_grace_period(): bool {
+		$status = $this->get_status();
+		return 'grace_period' === strtolower( (string) ( $status['status'] ?? '' ) ) && $this->is_pro_active();
+	}
+
+	public function get_grace_days_remaining(): int {
+		if ( ! $this->is_in_grace_period() ) {
+			return 0;
+		}
+		$status        = $this->get_status();
+		$grace_ends_at = (string) ( $status['grace_ends_at'] ?? '' );
+		if ( '' === $grace_ends_at ) {
+			return 0;
+		}
+		$grace_ts = strtotime( $grace_ends_at . ' UTC' );
+		if ( false === $grace_ts ) {
+			$grace_ts = strtotime( $grace_ends_at );
+		}
+		if ( ! $grace_ts || $grace_ts <= time() ) {
+			return 0;
+		}
+		return max( 1, (int) ceil( ( $grace_ts - time() ) / 86400 ) );
+	}
+
+	public function are_updates_enabled(): bool {
+		$status = $this->get_status();
+		if ( 'expired_fallback' === strtolower( (string) ( $status['status'] ?? '' ) ) ) {
+			return false;
+		}
+		if ( array_key_exists( 'updates_enabled', $status ) ) {
+			return ! empty( $status['updates_enabled'] );
+		}
+		return $this->is_pro_active();
 	}
 
 	public function get_tier(): string {
 		$status = $this->get_status();
-		return ! empty( $status['valid'] ) ? (string) ( $status['tier'] ?? 'pro' ) : 'free';
+		return $this->is_pro_active() ? (string) ( $status['tier'] ?? 'pro' ) : 'free';
 	}
 
 	public function has_feature( string $feature ): bool {
-		$status = $this->get_status();
-		if ( empty( $status['valid'] ) ) {
+		if ( ! $this->is_pro_active() ) {
 			return false;
 		}
-		$ents = is_array( $status['entitlements'] ?? null ) ? $status['entitlements'] : array();
+		$status = $this->get_status();
+		$ents   = is_array( $status['entitlements'] ?? null ) ? $status['entitlements'] : array();
 		return in_array( strtolower( trim( $feature ) ), $ents, true );
 	}
 
@@ -217,10 +302,32 @@ class KMBKLicenseClientStandalone {
 				(string) ( $payload['instance_id'] ?? '' ),
 				(string) ( $payload['expires_at'] ?? '' ),
 				(string) ( $payload['checked_at'] ?? '' ),
+				strtolower( (string) ( $payload['status'] ?? '' ) ),
+				! empty( $payload['pro_active'] ) ? '1' : '0',
+				! empty( $payload['updates_enabled'] ) ? '1' : '0',
+				(string) ( $payload['grace_ends_at'] ?? '' ),
 			)
 		);
 
 		return sodium_crypto_sign_verify_detached( $sig, $message, $pub );
+	}
+
+	/**
+	 * @param array<string, mixed> $payload License payload.
+	 */
+	private function is_grace_window_elapsed( array $payload ): bool {
+		if ( 'grace_period' !== strtolower( (string) ( $payload['status'] ?? '' ) ) ) {
+			return false;
+		}
+		$grace_ends_at = (string) ( $payload['grace_ends_at'] ?? '' );
+		if ( '' === $grace_ends_at ) {
+			return false;
+		}
+		$grace_ts = strtotime( $grace_ends_at . ' UTC' );
+		if ( false === $grace_ts ) {
+			$grace_ts = strtotime( $grace_ends_at );
+		}
+		return $grace_ts > 0 && $grace_ts <= time();
 	}
 
 	/**

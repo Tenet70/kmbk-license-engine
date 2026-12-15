@@ -102,6 +102,10 @@ final class CryptoSigner {
 			(string) ( $payload['instance_id'] ?? '' ),
 			(string) ( $payload['expires_at'] ?? '' ),
 			(string) ( $payload['checked_at'] ?? '' ),
+			strtolower( (string) ( $payload['status'] ?? '' ) ),
+			! empty( $payload['pro_active'] ) ? '1' : '0',
+			! empty( $payload['updates_enabled'] ) ? '1' : '0',
+			(string) ( $payload['grace_ends_at'] ?? '' ),
 		);
 
 		return implode( '|', $parts );

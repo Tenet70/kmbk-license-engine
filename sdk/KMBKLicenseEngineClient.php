@@ -73,6 +73,11 @@ class KMBKLicenseEngineClient {
 
 			// Refresh expiring signed download URLs right before WP downloads & optionally check SHA-256.
 			add_filter( 'upgrader_pre_download', array( $this, 'refresh_and_verify_download' ), 10, 3 );
+
+			if ( is_admin() ) {
+				add_action( 'admin_notices', array( $this, 'render_grace_period_notice' ) );
+				add_action( 'wp_ajax_kmbkle_dismiss_grace_' . $this->product, array( $this, 'ajax_dismiss_grace_notice' ) );
+			}
 		}
 	}
 
@@ -189,6 +194,7 @@ class KMBKLicenseEngineClient {
 
 	/**
 	 * Verify current license (uses 12-hour cache + 72-hour offline grace period + optional Ed25519 signature check).
+	 * Respects server-side Expiry Grace Period (`grace_period`) and Free-Tier Fallback (`expired_fallback`).
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -197,22 +203,37 @@ class KMBKLicenseEngineClient {
 		$key   = (string) ( $state['license_key'] ?? '' );
 
 		if ( '' === $key ) {
-			return array( 'valid' => false, 'tier' => 'free', 'entitlements' => array() );
+			return array(
+				'valid'           => false,
+				'pro_active'      => false,
+				'updates_enabled' => false,
+				'status'          => 'inactive',
+				'tier'            => 'free',
+				'entitlements'    => array(),
+				'grace_ends_at'   => null,
+			);
 		}
 
 		if ( ! $force_refresh ) {
 			$cached = get_transient( $this->cache_key );
-			if ( is_array( $cached ) ) {
-				if ( empty( $cached['valid'] ) || $this->verify_payload_signature( $cached ) ) {
+			if ( is_array( $cached ) && ! $this->is_grace_window_elapsed( $cached ) ) {
+				if ( empty( $cached['valid'] ) && 'expired_fallback' !== (string) ( $cached['status'] ?? '' ) ) {
+					return $cached;
+				}
+				if ( $this->verify_payload_signature( $cached ) ) {
 					return $cached;
 				}
 			}
 
 			// Fallback to persisted wp_options state when transients are cleared or evicted.
-			$last_ok = (int) ( $state['last_verified'] ?? 0 );
-			$stored  = is_array( $state['data'] ?? null ) ? $state['data'] : array();
-			if ( ! empty( $stored['valid'] ) && ( time() - $last_ok ) < ( 12 * HOUR_IN_SECONDS ) && $this->verify_payload_signature( $stored ) ) {
-				$remaining = max( 60, ( 12 * HOUR_IN_SECONDS ) - ( time() - $last_ok ) );
+			$last_ok   = (int) ( $state['last_verified'] ?? 0 );
+			$stored    = is_array( $state['data'] ?? null ) ? $state['data'] : array();
+			$st_status = (string) ( $stored['status'] ?? '' );
+			$ttl       = 'expired_fallback' === $st_status ? HOUR_IN_SECONDS : ( 12 * HOUR_IN_SECONDS );
+			$is_usable = ! empty( $stored['valid'] ) || ! empty( $stored['pro_active'] ) || 'expired_fallback' === $st_status;
+
+			if ( $is_usable && ! $this->is_grace_window_elapsed( $stored ) && ( time() - $last_ok ) < $ttl && $this->verify_payload_signature( $stored ) ) {
+				$remaining = max( 60, $ttl - ( time() - $last_ok ) );
 				set_transient( $this->cache_key, $stored, $remaining );
 				return $stored;
 			}
@@ -236,45 +257,221 @@ class KMBKLicenseEngineClient {
 		if ( is_wp_error( $remote ) ) {
 			$last_ok = (int) ( $state['last_verified'] ?? 0 );
 			$stored  = is_array( $state['data'] ?? null ) ? $state['data'] : array();
-			if ( ! empty( $stored['valid'] ) && ( time() - $last_ok ) < ( 72 * HOUR_IN_SECONDS ) && $this->verify_payload_signature( $stored ) ) {
-				set_transient( $this->cache_key, $stored, HOUR_IN_SECONDS );
-				return $stored;
+			if ( ! empty( $stored ) && ( time() - $last_ok ) < ( 72 * HOUR_IN_SECONDS ) && $this->verify_payload_signature( $stored ) ) {
+				if ( $this->is_grace_window_elapsed( $stored ) ) {
+					$fallback = array_merge(
+						$stored,
+						array(
+							'valid'           => false,
+							'pro_active'      => false,
+							'updates_enabled' => false,
+							'status'          => 'expired_fallback',
+							'tier'            => 'free',
+							'entitlements'    => array(),
+						)
+					);
+					set_transient( $this->cache_key, $fallback, HOUR_IN_SECONDS );
+					return $fallback;
+				}
+				if ( ! empty( $stored['valid'] ) || ! empty( $stored['pro_active'] ) || 'expired_fallback' === (string) ( $stored['status'] ?? '' ) ) {
+					set_transient( $this->cache_key, $stored, HOUR_IN_SECONDS );
+					return $stored;
+				}
 			}
-			return array( 'valid' => false, 'tier' => 'free', 'entitlements' => array() );
+			return array(
+				'valid'           => false,
+				'pro_active'      => false,
+				'updates_enabled' => false,
+				'status'          => 'offline',
+				'tier'            => 'free',
+				'entitlements'    => array(),
+				'grace_ends_at'   => null,
+			);
 		}
 
-		if ( ! empty( $remote['valid'] ) && $this->verify_payload_signature( $remote ) ) {
-			$this->store_state( $key, $remote );
+		$remote_status = strtolower( (string) ( $remote['status'] ?? '' ) );
+		$remote_pro    = array_key_exists( 'pro_active', $remote ) ? ! empty( $remote['pro_active'] ) : ! empty( $remote['valid'] );
+
+		if ( $remote_pro && $this->verify_payload_signature( $remote ) ) {
+			$this->store_state( $key, $remote, 12 * HOUR_IN_SECONDS );
+			return $remote;
+		}
+
+		if ( 'expired_fallback' === $remote_status && $this->verify_payload_signature( $remote ) ) {
+			// Preserve license_key and instance_id so renewing later automatically restores Pro.
+			$this->store_state( $key, $remote, HOUR_IN_SECONDS );
 			return $remote;
 		}
 
 		$invalid = array(
-			'valid'        => false,
-			'tier'         => 'free',
-			'entitlements' => array(),
-			'code'         => (string) ( $remote['code'] ?? 'invalid' ),
+			'valid'           => false,
+			'pro_active'      => false,
+			'updates_enabled' => false,
+			'status'          => '' !== $remote_status ? $remote_status : 'invalid',
+			'tier'            => 'free',
+			'entitlements'    => array(),
+			'grace_ends_at'   => $remote['grace_ends_at'] ?? null,
+			'renewal_url'     => (string) ( $remote['renewal_url'] ?? '' ),
+			'code'            => (string) ( $remote['code'] ?? 'invalid' ),
 		);
 		set_transient( $this->cache_key, $invalid, HOUR_IN_SECONDS );
 		return $invalid;
 	}
 
-	public function is_pro(): bool {
+	/**
+	 * Whether Pro features are currently active (true during both `active` and `grace_period`).
+	 */
+	public function is_pro_active(): bool {
 		$status = $this->get_status();
+		if ( array_key_exists( 'pro_active', $status ) ) {
+			return ! empty( $status['pro_active'] );
+		}
 		return ! empty( $status['valid'] );
+	}
+
+	/**
+	 * Alias for `is_pro_active()` for backwards compatibility.
+	 */
+	public function is_pro(): bool {
+		return $this->is_pro_active();
+	}
+
+	/**
+	 * Whether the license has expired and is currently inside its grace period.
+	 */
+	public function is_in_grace_period(): bool {
+		$status = $this->get_status();
+		return 'grace_period' === strtolower( (string) ( $status['status'] ?? '' ) ) && $this->is_pro_active();
+	}
+
+	/**
+	 * Number of whole days remaining in the expiry grace period (0 if not in grace period).
+	 */
+	public function get_grace_days_remaining(): int {
+		if ( ! $this->is_in_grace_period() ) {
+			return 0;
+		}
+		$status        = $this->get_status();
+		$grace_ends_at = (string) ( $status['grace_ends_at'] ?? '' );
+		if ( '' === $grace_ends_at ) {
+			return 0;
+		}
+		$grace_ts = strtotime( $grace_ends_at . ' UTC' );
+		if ( false === $grace_ts ) {
+			$grace_ts = strtotime( $grace_ends_at );
+		}
+		if ( ! $grace_ts || $grace_ts <= time() ) {
+			return 0;
+		}
+		return max( 1, (int) ceil( ( $grace_ts - time() ) / DAY_IN_SECONDS ) );
+	}
+
+	/**
+	 * Whether automatic Pro updates are currently permitted for this site.
+	 */
+	public function are_updates_enabled(): bool {
+		$status = $this->get_status();
+		if ( 'expired_fallback' === strtolower( (string) ( $status['status'] ?? '' ) ) ) {
+			return false;
+		}
+		if ( array_key_exists( 'updates_enabled', $status ) ) {
+			return ! empty( $status['updates_enabled'] );
+		}
+		return $this->is_pro_active();
 	}
 
 	public function get_tier(): string {
 		$status = $this->get_status();
-		return ! empty( $status['valid'] ) ? (string) ( $status['tier'] ?? 'pro' ) : 'free';
+		return $this->is_pro_active() ? (string) ( $status['tier'] ?? 'pro' ) : 'free';
 	}
 
 	public function has_feature( string $feature ): bool {
-		$status = $this->get_status();
-		if ( empty( $status['valid'] ) ) {
+		if ( ! $this->is_pro_active() ) {
 			return false;
 		}
+		$status       = $this->get_status();
 		$entitlements = is_array( $status['entitlements'] ?? null ) ? $status['entitlements'] : array();
 		return in_array( sanitize_key( $feature ), $entitlements, true );
+	}
+
+	/**
+	 * Display a dismissible wp-admin warning banner when the license is in its expiry grace period.
+	 */
+	public function render_grace_period_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) || ! $this->is_in_grace_period() ) {
+			return;
+		}
+
+		$status        = $this->get_status();
+		$grace_ends_at = (string) ( $status['grace_ends_at'] ?? '' );
+		$dismiss_meta  = 'kmbkle_grace_dismissed_' . $this->product;
+		$user_id       = get_current_user_id();
+		if ( $user_id > 0 && '' !== $grace_ends_at && (string) get_user_meta( $user_id, $dismiss_meta, true ) === $grace_ends_at ) {
+			return;
+		}
+
+		$days_left    = $this->get_grace_days_remaining();
+		$product_name = (string) ( $status['product_name'] ?? $this->product );
+		$renewal_url  = (string) ( $status['renewal_url'] ?? '' );
+		$nonce        = wp_create_nonce( 'kmbkle_dismiss_grace_' . $this->product );
+		$notice_id    = 'kmbkle-grace-notice-' . sanitize_html_class( $this->product );
+		?>
+		<div id="<?php echo esc_attr( $notice_id ); ?>" class="notice notice-warning is-dismissible">
+			<p>
+				<strong><?php echo esc_html( $product_name ); ?>:</strong>
+				<?php
+				printf(
+					/* translators: %d: number of days remaining in grace period */
+					esc_html( _n( 'Your Pro license has expired. You have %d day remaining in your grace period before Pro features revert to the Free tier.', 'Your Pro license has expired. You have %d days remaining in your grace period before Pro features revert to the Free tier.', $days_left, 'kmbk-license-engine' ) ),
+					(int) $days_left
+				);
+				?>
+				<?php if ( '' !== $renewal_url ) : ?>
+					<a href="<?php echo esc_url( $renewal_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-small button-primary" style="margin-left:8px;vertical-align:baseline;">
+						<?php esc_html_e( 'Renew License', 'kmbk-license-engine' ); ?>
+					</a>
+				<?php endif; ?>
+			</p>
+		</div>
+		<script>
+		(function(){
+			var el = document.getElementById('<?php echo esc_js( $notice_id ); ?>');
+			if (!el) return;
+			el.addEventListener('click', function(e){
+				if (!e.target || !e.target.classList.contains('notice-dismiss')) return;
+				var body = new URLSearchParams();
+				body.append('action', '<?php echo esc_js( 'kmbkle_dismiss_grace_' . $this->product ); ?>');
+				body.append('nonce', '<?php echo esc_js( $nonce ); ?>');
+				body.append('grace_ends_at', '<?php echo esc_js( $grace_ends_at ); ?>');
+				fetch(typeof ajaxurl !== 'undefined' ? ajaxurl : '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>', {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+					body: body.toString()
+				}).catch(function(){});
+			});
+		})();
+		</script>
+		<?php
+	}
+
+	/**
+	 * AJAX handler to persist dismissal of the grace period warning banner for the current grace window.
+	 */
+	public function ajax_dismiss_grace_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( null, 403 );
+		}
+		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'kmbkle_dismiss_grace_' . $this->product ) ) {
+			wp_send_json_error( null, 403 );
+		}
+		$grace_ends_at = isset( $_POST['grace_ends_at'] ) ? sanitize_text_field( wp_unslash( $_POST['grace_ends_at'] ) ) : '';
+		$user_id       = get_current_user_id();
+		if ( $user_id > 0 && '' !== $grace_ends_at ) {
+			update_user_meta( $user_id, 'kmbkle_grace_dismissed_' . $this->product, $grace_ends_at );
+		}
+		wp_send_json_success();
 	}
 
 	/**
@@ -382,7 +579,9 @@ class KMBKLicenseEngineClient {
 
 		$state  = $this->get_stored_state();
 		$status = $this->get_status();
-		$active = ! empty( $status['valid'] );
+		$active = $this->is_pro_active();
+		$grace  = $this->is_in_grace_period();
+		$fb     = 'expired_fallback' === strtolower( (string) ( $status['status'] ?? '' ) );
 		$key    = (string) ( $state['license_key'] ?? '' );
 		?>
 		<div style="background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:18px 20px;max-width:620px;">
@@ -406,7 +605,16 @@ class KMBKLicenseEngineClient {
 				</p>
 				<p class="description">
 					<?php
-					if ( $active ) {
+					if ( $grace ) {
+						printf(
+							/* translators: %d: days remaining */
+							esc_html__( 'Status: Grace Period (%d days remaining before reverting to Free tier)', 'kmbk-license-engine' ),
+							(int) $this->get_grace_days_remaining()
+						);
+						if ( ! empty( $status['renewal_url'] ) ) {
+							echo ' • <a href="' . esc_url( (string) $status['renewal_url'] ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Renew License', 'kmbk-license-engine' ) . '</a>';
+						}
+					} elseif ( $active ) {
 						printf(
 							/* translators: 1: tier, 2: expires */
 							esc_html__( 'Status: Active (%1$s) — Expires: %2$s', 'kmbk-license-engine' ),
@@ -415,6 +623,11 @@ class KMBKLicenseEngineClient {
 						);
 						if ( ! empty( $status['is_staging'] ) ) {
 							echo ' • <strong>' . esc_html__( 'Staging Site (Exempt)', 'kmbk-license-engine' ) . '</strong>';
+						}
+					} elseif ( $fb ) {
+						esc_html_e( 'License expired — running in Free tier fallback mode (Pro features & updates paused; renewing automatically restores Pro).', 'kmbk-license-engine' );
+						if ( ! empty( $status['renewal_url'] ) ) {
+							echo ' <a href="' . esc_url( (string) $status['renewal_url'] ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Renew License', 'kmbk-license-engine' ) . '</a>';
 						}
 					} else {
 						esc_html_e( 'Running Free edition. Enter a valid license key to unlock Pro features and automatic updates.', 'kmbk-license-engine' );
@@ -434,6 +647,12 @@ class KMBKLicenseEngineClient {
 	 */
 	public function inject_plugin_update( $transient ) {
 		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+			return $transient;
+		}
+
+		$state = $this->get_stored_state();
+		if ( ! empty( $state['license_key'] ) && ! $this->are_updates_enabled() ) {
+			unset( $transient->response[ $this->plugin_basename ] );
 			return $transient;
 		}
 
@@ -476,6 +695,12 @@ class KMBKLicenseEngineClient {
 	 */
 	public function inject_theme_update( $transient ) {
 		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+			return $transient;
+		}
+
+		$state = $this->get_stored_state();
+		if ( ! empty( $state['license_key'] ) && ! $this->are_updates_enabled() ) {
+			unset( $transient->response[ $this->theme_slug ] );
 			return $transient;
 		}
 
@@ -628,6 +853,9 @@ class KMBKLicenseEngineClient {
 		}
 
 		$state = $this->get_stored_state();
+		if ( ! empty( $state['license_key'] ) && ! $this->are_updates_enabled() ) {
+			return null;
+		}
 		$args  = array(
 			'product'     => $this->product,
 			'license_key' => (string) ( $state['license_key'] ?? '' ),
@@ -702,10 +930,34 @@ class KMBKLicenseEngineClient {
 				(string) ( $payload['instance_id'] ?? '' ),
 				(string) ( $payload['expires_at'] ?? '' ),
 				(string) ( $payload['checked_at'] ?? '' ),
+				strtolower( (string) ( $payload['status'] ?? '' ) ),
+				! empty( $payload['pro_active'] ) ? '1' : '0',
+				! empty( $payload['updates_enabled'] ) ? '1' : '0',
+				(string) ( $payload['grace_ends_at'] ?? '' ),
 			)
 		);
 
 		return sodium_crypto_sign_verify_detached( $sig, $message, $pub );
+	}
+
+	/**
+	 * Check whether a cached `grace_period` payload has already passed its `grace_ends_at` timestamp.
+	 *
+	 * @param array<string, mixed> $payload License payload.
+	 */
+	private function is_grace_window_elapsed( array $payload ): bool {
+		if ( 'grace_period' !== strtolower( (string) ( $payload['status'] ?? '' ) ) ) {
+			return false;
+		}
+		$grace_ends_at = (string) ( $payload['grace_ends_at'] ?? '' );
+		if ( '' === $grace_ends_at ) {
+			return false;
+		}
+		$grace_ts = strtotime( $grace_ends_at . ' UTC' );
+		if ( false === $grace_ts ) {
+			$grace_ts = strtotime( $grace_ends_at );
+		}
+		return $grace_ts > 0 && $grace_ts <= time();
 	}
 
 	/**
@@ -740,10 +992,12 @@ class KMBKLicenseEngineClient {
 
 	/**
 	 * @param array<string, mixed> $data Verified license payload.
+	 * @param int                  $ttl  Transient cache TTL in seconds.
 	 */
-	private function store_state( string $license_key, array $data ): void {
+	private function store_state( string $license_key, array $data, int $ttl = 0 ): void {
 		$prev        = $this->get_stored_state();
 		$instance_id = ! empty( $data['instance_id'] ) ? (string) $data['instance_id'] : (string) ( $prev['instance_id'] ?? '' );
+		$cache_ttl   = $ttl > 0 ? $ttl : ( 12 * HOUR_IN_SECONDS );
 
 		update_option(
 			$this->option_key,
@@ -755,7 +1009,7 @@ class KMBKLicenseEngineClient {
 			),
 			false
 		);
-		set_transient( $this->cache_key, $data, 12 * HOUR_IN_SECONDS );
+		set_transient( $this->cache_key, $data, $cache_ttl );
 	}
 
 	/**

@@ -655,32 +655,129 @@ class LicenseRepository {
 	}
 
 	/**
-	 * Check whether a license is currently valid (active and not expired).
+	 * Evaluate a license's effective lifecycle state, accounting for the configurable
+	 * Expiry Grace Period and Free-Tier Fallback settings.
+	 *
+	 * @return array{
+	 *   status: string,
+	 *   valid: bool,
+	 *   pro_active: bool,
+	 *   updates_enabled: bool,
+	 *   grace_ends_at: ?string,
+	 *   in_grace_period: bool,
+	 *   is_fallback: bool
+	 * }
 	 */
-	public function is_valid( object $license ): bool {
-		if ( 'active' !== $license->status ) {
-			return false;
+	public function evaluate_lifecycle( object $license ): array {
+		$raw_status = (string) ( $license->status ?? 'active' );
+		if ( in_array( $raw_status, array( 'suspended', 'revoked' ), true ) ) {
+			return array(
+				'status'          => $raw_status,
+				'valid'           => false,
+				'pro_active'      => false,
+				'updates_enabled' => false,
+				'grace_ends_at'   => null,
+				'in_grace_period' => false,
+				'is_fallback'     => false,
+			);
 		}
-		if ( ! empty( $license->expires_at ) && '0000-00-00 00:00:00' !== $license->expires_at ) {
-			return strtotime( (string) $license->expires_at ) > time();
+
+		$has_expiry = ! empty( $license->expires_at ) && '0000-00-00 00:00:00' !== (string) $license->expires_at;
+		$now        = time();
+
+		if ( ! $has_expiry ) {
+			$active = ( 'active' === $raw_status );
+			return array(
+				'status'          => $active ? 'active' : $raw_status,
+				'valid'           => $active,
+				'pro_active'      => $active,
+				'updates_enabled' => $active,
+				'grace_ends_at'   => null,
+				'in_grace_period' => false,
+				'is_fallback'     => false,
+			);
 		}
-		return true;
+
+		$expires_ts = strtotime( (string) $license->expires_at . ' UTC' );
+		if ( false === $expires_ts ) {
+			$expires_ts = strtotime( (string) $license->expires_at ) ?: 0;
+		}
+
+		if ( 'active' === $raw_status && $expires_ts > $now ) {
+			return array(
+				'status'          => 'active',
+				'valid'           => true,
+				'pro_active'      => true,
+				'updates_enabled' => true,
+				'grace_ends_at'   => null,
+				'in_grace_period' => false,
+				'is_fallback'     => false,
+			);
+		}
+
+		$grace_days    = max( 0, (int) kmbk_license_engine()->get_setting( 'expiry_grace_days', 14 ) );
+		$free_fallback = ! empty( kmbk_license_engine()->get_setting( 'expiry_free_fallback', 1 ) );
+		$grace_ends_ts = $expires_ts > 0 ? ( $expires_ts + ( $grace_days * DAY_IN_SECONDS ) ) : 0;
+		$grace_ends_at = ( $grace_days > 0 && $grace_ends_ts > 0 ) ? gmdate( 'Y-m-d H:i:s', $grace_ends_ts ) : null;
+
+		if ( $grace_days > 0 && $grace_ends_ts > $now ) {
+			return array(
+				'status'          => 'grace_period',
+				'valid'           => true,
+				'pro_active'      => true,
+				'updates_enabled' => true,
+				'grace_ends_at'   => $grace_ends_at,
+				'in_grace_period' => true,
+				'is_fallback'     => false,
+			);
+		}
+
+		if ( $free_fallback ) {
+			return array(
+				'status'          => 'expired_fallback',
+				'valid'           => false,
+				'pro_active'      => false,
+				'updates_enabled' => false,
+				'grace_ends_at'   => $grace_ends_at,
+				'in_grace_period' => false,
+				'is_fallback'     => true,
+			);
+		}
+
+		return array(
+			'status'          => 'expired',
+			'valid'           => false,
+			'pro_active'      => false,
+			'updates_enabled' => false,
+			'grace_ends_at'   => $grace_ends_at,
+			'in_grace_period' => false,
+			'is_fallback'     => false,
+		);
 	}
 
 	/**
-	 * Daily cron: mark expired licenses as 'expired' and fire status_changed hooks.
+	 * Check whether a license currently grants active Pro access (active or within grace period).
+	 */
+	public function is_valid( object $license ): bool {
+		$lifecycle = $this->evaluate_lifecycle( $license );
+		return ! empty( $lifecycle['pro_active'] );
+	}
+
+	/**
+	 * Daily cron: mark licenses past their expiry + grace period as 'expired' without purging site activations.
 	 */
 	public function expire_overdue(): void {
 		global $wpdb;
-		$table = $this->table();
-		$now   = current_time( 'mysql', true );
+		$table      = $this->table();
+		$grace_days = max( 0, (int) kmbk_license_engine()->get_setting( 'expiry_grace_days', 14 ) );
+		$cutoff     = gmdate( 'Y-m-d H:i:s', time() - ( $grace_days * DAY_IN_SECONDS ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$ids = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT id FROM %i WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at <= %s LIMIT 500",
 				$table,
-				$now
+				$cutoff
 			)
 		);
 

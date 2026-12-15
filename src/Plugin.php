@@ -124,21 +124,30 @@ final class Plugin {
 	/**
 	 * Build standard cryptographically signed JSON response payload for a verified/activated license.
 	 *
+	 * @param array<string, mixed>|null $lifecycle Optional pre-evaluated lifecycle array.
 	 * @return array<string, mixed>
 	 */
-	public function build_license_payload( object $license, object $product, string $domain = '', ?object $activation = null ): array {
-		$covered = $this->products->get_covered_product_slugs( $license, $product );
+	public function build_license_payload( object $license, object $product, string $domain = '', ?object $activation = null, ?array $lifecycle = null ): array {
+		$covered   = $this->products->get_covered_product_slugs( $license, $product );
+		$lifecycle = $lifecycle ?? $this->licenses->evaluate_lifecycle( $license );
+		$pro_on    = ! empty( $lifecycle['pro_active'] );
+		$upd_on    = ! empty( $lifecycle['updates_enabled'] );
+		$status    = (string) ( $lifecycle['status'] ?? $license->status );
+		$tier      = $pro_on ? (string) $license->tier : 'free';
+		$ents      = $pro_on ? $license->entitlements : array();
 
 		$payload = array(
-			'valid'            => true,
+			'valid'            => ! empty( $lifecycle['valid'] ),
+			'pro_active'       => $pro_on,
+			'updates_enabled'  => $upd_on,
 			'license_key'      => $license->license_key,
 			'product'          => $product->slug,
 			'product_name'     => $product->name,
 			'product_type'     => $product->product_type,
 			'covered_products' => $covered,
-			'tier'             => $license->tier,
-			'entitlements'     => $license->entitlements,
-			'status'           => $license->status,
+			'tier'             => $tier,
+			'entitlements'     => $ents,
+			'status'           => $status,
 			'is_trial'         => ! empty( $license->is_trial ),
 			'beta_opt_in'      => ! empty( $license->beta_opt_in ),
 			'domain'           => $domain,
@@ -148,10 +157,15 @@ final class Plugin {
 			'activations'      => $this->activations->count_active_for_license( $license->id, true ),
 			'max_sites'        => $license->max_sites,
 			'expires_at'       => $license->expires_at,
+			'grace_ends_at'    => $lifecycle['grace_ends_at'] ?? null,
 			'renewal_url'      => $product->renewal_url ? add_query_arg( 'license_key', rawurlencode( (string) $license->license_key ), $product->renewal_url ) : '',
 			'upgrade_url'      => $product->upgrade_url ? add_query_arg( 'license_key', rawurlencode( (string) $license->license_key ), $product->upgrade_url ) : '',
 			'checked_at'       => gmdate( 'c' ),
 		);
+
+		if ( ! $pro_on ) {
+			$payload['code'] = 'license_' . $status;
+		}
 
 		return CryptoSigner::sign_payload( $payload );
 	}

@@ -82,6 +82,7 @@ final class Plugin {
 		}
 
 		do_action( 'kmbk_license_engine_loaded', $this );
+		do_action( 'kmbk_le_loaded', $this );
 	}
 
 	/**

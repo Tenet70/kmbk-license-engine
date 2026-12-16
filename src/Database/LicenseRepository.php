@@ -229,29 +229,23 @@ class LicenseRepository {
 		$limit      = max( 1, (int) ( $args['limit'] ?? 50 ) );
 		$offset     = max( 0, (int) ( $args['offset'] ?? 0 ) );
 
-		$where_extra = '';
+		$filter_mode = in_array( $filter, array( 'trial', 'lifetime', 'expiring_30d' ), true ) ? $filter : '';
 		$now         = current_time( 'mysql', true );
 		$in_30d      = gmdate( 'Y-m-d H:i:s', time() + ( 30 * DAY_IN_SECONDS ) );
 
-		if ( 'trial' === $filter ) {
-			$where_extra = ' AND is_trial = 1';
-		} elseif ( 'lifetime' === $filter ) {
-			$where_extra = " AND (expires_at IS NULL OR expires_at = '0000-00-00 00:00:00')";
-		} elseif ( 'expiring_30d' === $filter ) {
-			$where_extra = $wpdb->prepare(
-				" AND status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at > %s AND expires_at <= %s",
-				$now,
-				$in_30d
-			);
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin licenses table.
 		$total = (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM %i
 				WHERE ( %d = 0 OR product_id = %d )
 					AND ( %s = '' OR status = %s )
-					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s OR subscription_ref LIKE %s ){$where_extra}",
+					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s OR subscription_ref LIKE %s )
+					AND (
+						%s = ''
+						OR ( %s = 'trial' AND is_trial = 1 )
+						OR ( %s = 'lifetime' AND ( expires_at IS NULL OR expires_at = '0000-00-00 00:00:00' ) )
+						OR ( %s = 'expiring_30d' AND status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at > %s AND expires_at <= %s )
+					)",
 				$table,
 				$product_id,
 				$product_id,
@@ -262,17 +256,29 @@ class LicenseRepository {
 				$like,
 				$like,
 				$like,
-				$like
+				$like,
+				$filter_mode,
+				$filter_mode,
+				$filter_mode,
+				$filter_mode,
+				$now,
+				$in_30d
 			)
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin licenses table.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT * FROM %i
 				WHERE ( %d = 0 OR product_id = %d )
 					AND ( %s = '' OR status = %s )
-					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s OR subscription_ref LIKE %s ){$where_extra}
+					AND ( %s = '' OR license_key LIKE %s OR customer_email LIKE %s OR customer_name LIKE %s OR order_ref LIKE %s OR subscription_ref LIKE %s )
+					AND (
+						%s = ''
+						OR ( %s = 'trial' AND is_trial = 1 )
+						OR ( %s = 'lifetime' AND ( expires_at IS NULL OR expires_at = '0000-00-00 00:00:00' ) )
+						OR ( %s = 'expiring_30d' AND status = 'active' AND expires_at IS NOT NULL AND expires_at != '0000-00-00 00:00:00' AND expires_at > %s AND expires_at <= %s )
+					)
 				ORDER BY id DESC LIMIT %d OFFSET %d",
 				$table,
 				$product_id,
@@ -285,6 +291,12 @@ class LicenseRepository {
 				$like,
 				$like,
 				$like,
+				$filter_mode,
+				$filter_mode,
+				$filter_mode,
+				$filter_mode,
+				$now,
+				$in_30d,
 				$limit,
 				$offset
 			)

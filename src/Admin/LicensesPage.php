@@ -116,8 +116,10 @@ class LicensesPage {
 		if ( ! empty( $_POST['kmbkle_bulk_nonce'] ) && ! empty( $_POST['bulk_action'] ) ) {
 			if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kmbkle_bulk_nonce'] ) ), 'kmbkle_bulk_licenses' ) ) {
 				$bulk_action = sanitize_key( (string) wp_unslash( $_POST['bulk_action'] ) );
-				$raw_ids     = isset( $_POST['license_ids'] ) && is_array( $_POST['license_ids'] ) ? $_POST['license_ids'] : array();
-				$ids         = array_values( array_filter( array_map( 'absint', $raw_ids ) ) );
+				$raw_ids     = isset( $_POST['license_ids'] ) && is_array( $_POST['license_ids'] )
+					? array_map( 'absint', wp_unslash( $_POST['license_ids'] ) )
+					: array();
+				$ids         = array_values( array_filter( $raw_ids ) );
 
 				foreach ( $ids as $lid ) {
 					if ( in_array( $bulk_action, array( 'active', 'suspended', 'revoked' ), true ) ) {
@@ -142,7 +144,7 @@ class LicensesPage {
 		// Quick row actions (activate / suspend / revoke / resend / delete / deactivate_site).
 		if (
 			isset( $_GET['page'], $_GET['kmbkle_action'], $_GET['license_id'], $_GET['_wpnonce'] )
-			&& 'kmbk-license-engine-licenses' === $_GET['page']
+			&& 'kmbk-license-engine-licenses' === sanitize_key( (string) wp_unslash( $_GET['page'] ) )
 		) {
 			$lid    = absint( $_GET['license_id'] );
 			$action = sanitize_key( (string) wp_unslash( $_GET['kmbkle_action'] ) );

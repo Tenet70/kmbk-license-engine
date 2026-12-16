@@ -102,7 +102,13 @@ class DashboardPage {
 					<h2><?php esc_html_e( 'Getting Started', 'kmbk-license-engine' ); ?></h2>
 					<ol class="kmbkle-steps">
 						<li><strong><?php esc_html_e( 'Add your Product or Bundle', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Create a plugin, theme, app, or all-access bundle under Products with custom key formats, trials, and feature flags.', 'kmbk-license-engine' ); ?></li>
-						<li><strong><?php esc_html_e( 'Drop in the Unified Client SDK', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Copy sdk/KMBKLicenseEngineClient.php (WordPress plugins/themes) or sdk/KMBKLicenseClientStandalone.php (PHP apps) and embed your Ed25519 public key.', 'kmbk-license-engine' ); ?></li>
+						<li>
+							<strong><?php esc_html_e( 'Drop in the Unified Client SDK', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Download KMBKLicenseEngineClient.php (WordPress plugins/themes) or KMBKLicenseClientStandalone.php (PHP apps) and embed your Ed25519 public key.', 'kmbk-license-engine' ); ?>
+							<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
+								<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'page' => 'kmbk-license-engine', 'kmbkle_download_sdk' => 'wp' ), admin_url( 'admin.php' ) ), 'kmbkle_download_sdk' ) ); ?>" class="button button-small button-secondary"><?php esc_html_e( 'Download WordPress SDK (.php)', 'kmbk-license-engine' ); ?></a>
+								<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'page' => 'kmbk-license-engine', 'kmbkle_download_sdk' => 'standalone' ), admin_url( 'admin.php' ) ), 'kmbkle_download_sdk' ) ); ?>" class="button button-small button-secondary"><?php esc_html_e( 'Download Standalone PHP SDK (.php)', 'kmbk-license-engine' ); ?></a>
+							</div>
+						</li>
 						<li><strong><?php esc_html_e( 'Issue, Renew & Monitor', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Manage keys in Admin or via WP-CLI (wp kmbk-license), with automated expiry reminder emails and staging domain exemptions.', 'kmbk-license-engine' ); ?></li>
 						<?php if ( $is_pro ) : ?>
 							<li><strong><?php esc_html_e( 'Automate Sales, Subscriptions & Updates', 'kmbk-license-engine' ); ?></strong> — <?php esc_html_e( 'Connect WooCommerce Variations/Subscriptions, Stripe/PayPal webhooks, S3/R2 release offload, GitHub stable/beta sync, Outbound Webhooks, and the Magic-Link Customer Portal.', 'kmbk-license-engine' ); ?></li>

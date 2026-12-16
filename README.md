@@ -2,7 +2,7 @@
 
 Run your own full-featured software licensing server directly on any standard **cPanel / PHP WordPress site** — no FOSSBilling, no Docker containers, and no recurring third-party licensing fees. Works for WordPress plugins, themes, all-access bundles, and custom PHP applications.
 
-## Free Core Features (v1.1.0)
+## Free Core Features (v1.1.2)
 
 - **Unlimited Products, Bundles, Licenses & Activations:** Manage plugins, themes, PHP apps, and **Product Bundles / All-Access Pass** master keys with custom key format patterns (`{PREFIX}-XXXX-XXXX-XXXX-XXXX`), customizable seat limits, expiration dates, and self-service **Free Trials** (`trial_days`).
 - **Staging & Local Domain Exemptions + Multisite Support:** Automatically exempts local & staging domains (`localhost`, `*.local`, `*.test`, `staging.*`, `dev.*`, `*.wpengine.com`, `*.kinsta.cloud`, etc., plus custom wildcard patterns) from consuming paid seats, and preserves WordPress Multisite subdirectory paths.
@@ -16,9 +16,9 @@ Run your own full-featured software licensing server directly on any standard **
   - `POST /feedback` — Opt-in plugin deactivation feedback collection
 - **Full Admin License Management & WP-CLI:** Edit existing licenses (quick `+30d/+90d/+1yr` renew, notes, entitlements, beta opt-in), filter by product/status/type/expiring, paginate, run bulk actions, and manage keys from the terminal with `wp kmbk-license` (`list`, `generate`, `info`, `activate`, `revoke`, `extend`, `sync-github`).
 - **Automated Delivery & Expiry Reminder Emails:** Customizable delivery emails PLUS scheduled renewal reminder emails (e.g. `30, 7, 0, -7` days around expiration) with `{renewal_url}` and `{days_remaining}` merge tags.
-- **Unified WordPress SDK & Standalone PHP SDK (MIT Licensed):**
-  - [`sdk/KMBKLicenseEngineClient.php`](sdk/KMBKLicenseEngineClient.php): Supports both **Plugins and Themes**, native WordPress Auto-Updates (`no_update`), fresh signed URL refresh & SHA-256 verification on `upgrader_pre_download`, Ed25519 signature verification, `start_trial()`, and opt-in deactivation feedback modal (`enable_deactivation_feedback()`).
-  - [`sdk/KMBKLicenseClientStandalone.php`](sdk/KMBKLicenseClientStandalone.php): Zero-WordPress-dependency PHP client with JSON file cache, 72h offline grace, and Ed25519 verification.
+- **Unified WordPress SDK & Standalone PHP SDK (MIT Licensed — 1-Click Download in WP Admin):**
+  - [`sdk/KMBKLicenseEngineClient.php.txt`](sdk/KMBKLicenseEngineClient.php.txt) (downloads as `KMBKLicenseEngineClient.php` from **Dashboard** or **Products**): Supports both **Plugins and Themes**, native WordPress Auto-Updates (`no_update`), fresh signed URL refresh & SHA-256 verification on `upgrader_pre_download`, Ed25519 signature verification, `start_trial()`, and opt-in deactivation feedback modal (`enable_deactivation_feedback()`).
+  - [`sdk/KMBKLicenseClientStandalone.php.txt`](sdk/KMBKLicenseClientStandalone.php.txt) (downloads as `KMBKLicenseClientStandalone.php`): Zero-WordPress-dependency PHP client with JSON file cache, 72h offline grace, and Ed25519 verification.
 
 ## Extend with KMBK License Engine Pro (`kmbk-license-engine-pro` v1.2.0)
 
@@ -31,4 +31,4 @@ Run your own full-featured software licensing server directly on any standard **
 
 ## License
 
-KMBK License Engine Free is licensed under `GPL-2.0-or-later`. Both drop-in SDKs ([`sdk/KMBKLicenseEngineClient.php`](sdk/KMBKLicenseEngineClient.php) and [`sdk/KMBKLicenseClientStandalone.php`](sdk/KMBKLicenseClientStandalone.php)) are additionally licensed under the **MIT License**.
+KMBK License Engine Free is licensed under `GPL-2.0-or-later`. Both drop-in SDK templates ([`sdk/KMBKLicenseEngineClient.php.txt`](sdk/KMBKLicenseEngineClient.php.txt) and [`sdk/KMBKLicenseClientStandalone.php.txt`](sdk/KMBKLicenseClientStandalone.php.txt)) are additionally licensed under the **MIT License**.

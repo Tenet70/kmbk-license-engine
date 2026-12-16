@@ -382,17 +382,18 @@ class ActivationRepository {
 	 */
 	public function get_environment_breakdown( string $column ): array {
 		global $wpdb;
-		$col = 'php_version' === $column ? 'php_version' : 'wp_version';
+		$col  = 'php_version' === $column ? 'php_version' : 'wp_version';
 		$acts = $this->activations_table();
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table analytics query.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT COALESCE(NULLIF({$col}, ''), 'unknown') AS label, COUNT(*) AS total
+				"SELECT COALESCE(NULLIF(%i, ''), 'unknown') AS label, COUNT(*) AS total
 				FROM %i
 				WHERE status = 'active'
 				GROUP BY label
 				ORDER BY total DESC LIMIT 20",
+				$col,
 				$acts
 			)
 		);
@@ -517,22 +518,28 @@ class ActivationRepository {
 		$limit      = max( 1, min( 500, (int) ( $args['limit'] ?? 50 ) ) );
 		$offset     = max( 0, (int) ( $args['offset'] ?? 0 ) );
 
-		$result_clause = '';
+		$result_mode = '';
 		if ( 'ok' === $result ) {
-			$result_clause = " AND result = 'ok'";
+			$result_mode = 'ok';
 		} elseif ( 'error' === $result ) {
-			$result_clause = " AND result != 'ok'";
+			$result_mode = 'not_ok';
 		} elseif ( '' !== $result ) {
-			$result_clause = $wpdb->prepare( ' AND result = %s', $result );
+			$result_mode = 'exact';
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin audit log table.
 		$total = (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM %i
 				WHERE ( %s = '' OR event = %s )
 					AND ( %d = 0 OR license_id = %d )
-					AND ( %s = '' OR domain LIKE %s OR ip_address LIKE %s OR message LIKE %s ){$result_clause}",
+					AND ( %s = '' OR domain LIKE %s OR ip_address LIKE %s OR message LIKE %s )
+					AND (
+						%s = ''
+						OR ( %s = 'ok' AND result = 'ok' )
+						OR ( %s = 'not_ok' AND result != 'ok' )
+						OR ( %s = 'exact' AND result = %s )
+					)",
 				$table,
 				$event,
 				$event,
@@ -541,17 +548,28 @@ class ActivationRepository {
 				$search,
 				$like,
 				$like,
-				$like
+				$like,
+				$result_mode,
+				$result_mode,
+				$result_mode,
+				$result_mode,
+				$result
 			)
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin audit log table.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT * FROM %i
 				WHERE ( %s = '' OR event = %s )
 					AND ( %d = 0 OR license_id = %d )
-					AND ( %s = '' OR domain LIKE %s OR ip_address LIKE %s OR message LIKE %s ){$result_clause}
+					AND ( %s = '' OR domain LIKE %s OR ip_address LIKE %s OR message LIKE %s )
+					AND (
+						%s = ''
+						OR ( %s = 'ok' AND result = 'ok' )
+						OR ( %s = 'not_ok' AND result != 'ok' )
+						OR ( %s = 'exact' AND result = %s )
+					)
 				ORDER BY id DESC LIMIT %d OFFSET %d",
 				$table,
 				$event,
@@ -562,6 +580,11 @@ class ActivationRepository {
 				$like,
 				$like,
 				$like,
+				$result_mode,
+				$result_mode,
+				$result_mode,
+				$result_mode,
+				$result,
 				$limit,
 				$offset
 			)

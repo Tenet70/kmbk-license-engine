@@ -29,11 +29,43 @@ class ProductsPage {
 			return;
 		}
 
+		// 1-Click Client SDK .php file download.
+		if (
+			isset( $_GET['kmbkle_download_sdk'], $_GET['_wpnonce'] )
+			&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'kmbkle_download_sdk' )
+		) {
+			$sdk_type = sanitize_key( (string) wp_unslash( $_GET['kmbkle_download_sdk'] ) );
+			$sdk_map  = array(
+				'wp'         => array(
+					'source'   => KMBK_LICENSE_ENGINE_PATH . 'sdk/KMBKLicenseEngineClient.php.txt',
+					'filename' => 'KMBKLicenseEngineClient.php',
+				),
+				'standalone' => array(
+					'source'   => KMBK_LICENSE_ENGINE_PATH . 'sdk/KMBKLicenseClientStandalone.php.txt',
+					'filename' => 'KMBKLicenseClientStandalone.php',
+				),
+			);
+
+			if ( isset( $sdk_map[ $sdk_type ] ) && is_readable( $sdk_map[ $sdk_type ]['source'] ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reading local plugin SDK template.
+				$contents = file_get_contents( $sdk_map[ $sdk_type ]['source'] );
+				if ( false !== $contents ) {
+					nocache_headers();
+					header( 'Content-Type: application/octet-stream; charset=utf-8' );
+					header( 'Content-Disposition: attachment; filename="' . $sdk_map[ $sdk_type ]['filename'] . '"' );
+					header( 'Content-Length: ' . strlen( $contents ) );
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Streaming raw PHP SDK file download to authenticated administrator.
+					echo $contents;
+					exit;
+				}
+			}
+		}
+
 		// Delete product.
 		if (
 			isset( $_GET['page'], $_GET['action'], $_GET['product_id'], $_GET['_wpnonce'] )
-			&& 'kmbk-license-engine-products' === $_GET['page']
-			&& 'delete' === $_GET['action']
+			&& 'kmbk-license-engine-products' === sanitize_key( (string) wp_unslash( $_GET['page'] ) )
+			&& 'delete' === sanitize_key( (string) wp_unslash( $_GET['action'] ) )
 		) {
 			$pid = absint( $_GET['product_id'] );
 			if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'kmbkle_delete_product_' . $pid ) ) {
@@ -332,7 +364,17 @@ class ProductsPage {
 
 			<?php if ( $p ) : ?>
 				<div class="kmbkle-panel" style="margin-top:20px;">
-					<h2><?php esc_html_e( 'Drop-In Client SDK Snippet (Paste into Your Plugin or Theme)', 'kmbk-license-engine' ); ?></h2>
+					<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+						<h2 style="margin:0;"><?php esc_html_e( 'Drop-In Client SDK Snippet (Paste into Your Plugin or Theme)', 'kmbk-license-engine' ); ?></h2>
+						<div style="display:flex;gap:8px;flex-wrap:wrap;">
+							<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'page' => 'kmbk-license-engine-products', 'kmbkle_download_sdk' => 'wp' ), admin_url( 'admin.php' ) ), 'kmbkle_download_sdk' ) ); ?>" class="button button-secondary">
+								<?php esc_html_e( 'Download WP SDK (KMBKLicenseEngineClient.php)', 'kmbk-license-engine' ); ?>
+							</a>
+							<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'page' => 'kmbk-license-engine-products', 'kmbkle_download_sdk' => 'standalone' ), admin_url( 'admin.php' ) ), 'kmbkle_download_sdk' ) ); ?>" class="button button-secondary">
+								<?php esc_html_e( 'Download Standalone PHP SDK', 'kmbk-license-engine' ); ?>
+							</a>
+						</div>
+					</div>
 					<?php
 					$type_line   = 'theme' === $p->product_type
 						? "\t'type'        => 'theme',\n\t'theme_slug'  => '" . $p->slug . "',\n"

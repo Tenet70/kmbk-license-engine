@@ -485,16 +485,13 @@ class KMBKLicenseEngineClient {
 	}
 
 	public function render_deactivation_modal(): void {
-		$state      = $this->get_stored_state();
-		$endpoint   = esc_url( $this->server_url . 'wp-json/kmbk-license-engine/v1/feedback' );
-		$slug       = esc_js( $this->product );
-		$basename   = esc_js( $this->plugin_basename );
-		$version    = esc_js( $this->version );
-		$wp_ver     = esc_js( (string) get_bloginfo( 'version' ) );
-		$php_ver    = esc_js( PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION );
-		$domain     = esc_js( $this->current_domain() );
-		$lic_key    = esc_js( (string) ( $state['license_key'] ?? '' ) );
-		$modal_id   = 'kmbkle-fb-modal-' . sanitize_html_class( $this->product );
+		$state    = $this->get_stored_state();
+		$endpoint = $this->server_url . 'wp-json/kmbk-license-engine/v1/feedback';
+		$wp_ver   = (string) get_bloginfo( 'version' );
+		$php_ver  = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION;
+		$domain   = $this->current_domain();
+		$lic_key  = (string) ( $state['license_key'] ?? '' );
+		$modal_id = 'kmbkle-fb-modal-' . sanitize_html_class( $this->product );
 		?>
 		<div id="<?php echo esc_attr( $modal_id ); ?>" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;align-items:center;justify-content:center;">
 			<div style="background:#fff;border-radius:10px;padding:22px 24px;max-width:440px;width:92%;box-shadow:0 12px 32px rgba(0,0,0,.22);">
@@ -520,7 +517,7 @@ class KMBKLicenseEngineClient {
 		<script>
 		(function(){
 			var modal = document.getElementById('<?php echo esc_js( $modal_id ); ?>');
-			var row = document.querySelector('tr[data-plugin="<?php echo $basename; ?>"] .deactivate a');
+			var row = document.querySelector('tr[data-plugin="<?php echo esc_js( $this->plugin_basename ); ?>"] .deactivate a');
 			if (!modal || !row) return;
 			var targetHref = row.getAttribute('href');
 			row.addEventListener('click', function(e){
@@ -532,16 +529,16 @@ class KMBKLicenseEngineClient {
 			modal.querySelector('.kmbkle-fb-submit').addEventListener('click', function(){
 				var checked = modal.querySelector('input[name="kmbkle_fb_reason"]:checked');
 				var details = modal.querySelector('.kmbkle-fb-details').value || '';
-				fetch('<?php echo $endpoint; ?>', {
+				fetch('<?php echo esc_url( $endpoint ); ?>', {
 					method: 'POST',
 					headers: {'Content-Type': 'application/json'},
 					body: JSON.stringify({
-						product: '<?php echo $slug; ?>',
-						license_key: '<?php echo $lic_key; ?>',
-						domain: '<?php echo $domain; ?>',
-						version: '<?php echo $version; ?>',
-						wp_version: '<?php echo $wp_ver; ?>',
-						php_version: '<?php echo $php_ver; ?>',
+						product: '<?php echo esc_js( $this->product ); ?>',
+						license_key: '<?php echo esc_js( $lic_key ); ?>',
+						domain: '<?php echo esc_js( $domain ); ?>',
+						version: '<?php echo esc_js( $this->version ); ?>',
+						wp_version: '<?php echo esc_js( $wp_ver ); ?>',
+						php_version: '<?php echo esc_js( $php_ver ); ?>',
 						reason: checked ? checked.value : 'other',
 						details: details
 					})
@@ -788,7 +785,7 @@ class KMBKLicenseEngineClient {
 		if ( '' !== $sha256 ) {
 			$actual = (string) ( @hash_file( 'sha256', $tmp ) ?: '' );
 			if ( '' !== $actual && ! hash_equals( strtolower( $sha256 ), strtolower( $actual ) ) ) {
-				@unlink( $tmp );
+				wp_delete_file( $tmp );
 				return new \WP_Error( 'kmbkle_sha256_mismatch', __( 'Downloaded release archive failed SHA-256 integrity verification.', 'kmbk-license-engine' ) );
 			}
 		}
@@ -982,7 +979,11 @@ class KMBKLicenseEngineClient {
 		if ( 429 === $status_code || $status_code >= 500 ) {
 			return new \WP_Error(
 				'kmbkle_http_' . $status_code,
-				sprintf( __( 'Licensing server temporarily unavailable (HTTP %d).', 'kmbk-license-engine' ), $status_code )
+				sprintf(
+					/* translators: %d: HTTP status code returned by the licensing server. */
+					__( 'Licensing server temporarily unavailable (HTTP %d).', 'kmbk-license-engine' ),
+					$status_code
+				)
 			);
 		}
 

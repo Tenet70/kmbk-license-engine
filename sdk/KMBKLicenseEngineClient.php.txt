@@ -35,6 +35,8 @@ if ( ! class_exists( 'KMBKLicenseEngineClient' ) ) :
 
 class KMBKLicenseEngineClient {
 
+	public const SDK_VERSION = '1.2.2';
+
 	private string $server_url;
 	private string $product;
 	private string $type;

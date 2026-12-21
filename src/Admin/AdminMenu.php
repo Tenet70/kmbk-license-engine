@@ -97,28 +97,35 @@ class AdminMenu {
 
 		$nav['kmbk-license-engine-settings'] = __( 'Settings', 'kmbk-license-engine' );
 		?>
-		<div class="kmbkle-banner">
-			<div>
-				<div class="kmbkle-eyebrow">
-					<?php esc_html_e( 'KMBK License Engine', 'kmbk-license-engine' ); ?>
-					<span class="kmbkle-pill">v<?php echo esc_html( KMBK_LICENSE_ENGINE_VERSION ); ?></span>
-					<?php if ( kmbk_license_engine()->is_pro() ) : ?>
-						<span class="kmbkle-pro-pill">PRO</span>
-					<?php endif; ?>
+		<header class="kmbkle-topbar">
+			<div class="kmbkle-topbar-accent" aria-hidden="true"></div>
+			<div class="kmbkle-topbar-inner">
+				<div class="kmbkle-topbar-brand">
+					<span class="kmbkle-brand-mark" aria-hidden="true">
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+					</span>
+					<div>
+						<div class="kmbkle-title-row">
+							<h1><?php echo esc_html( $title ); ?></h1>
+							<span class="kmbkle-pill">v<?php echo esc_html( KMBK_LICENSE_ENGINE_VERSION ); ?></span>
+							<?php if ( kmbk_license_engine()->is_pro() ) : ?>
+								<span class="kmbkle-pro-pill">PRO</span>
+							<?php endif; ?>
+						</div>
+						<?php if ( '' !== $subtitle ) : ?>
+							<p class="kmbkle-subtitle"><?php echo esc_html( $subtitle ); ?></p>
+						<?php endif; ?>
+					</div>
 				</div>
-				<h1><?php echo esc_html( $title ); ?></h1>
-				<?php if ( '' !== $subtitle ) : ?>
-					<p class="kmbkle-subtitle"><?php echo esc_html( $subtitle ); ?></p>
-				<?php endif; ?>
+				<nav class="kmbkle-nav" aria-label="<?php esc_attr_e( 'KMBK License Engine Navigation', 'kmbk-license-engine' ); ?>">
+					<?php foreach ( $nav as $slug => $label ) : ?>
+						<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $slug ) ); ?>" class="kmbkle-nav-link <?php echo $current === $slug ? 'is-active' : ''; ?>">
+							<?php echo esc_html( $label ); ?>
+						</a>
+					<?php endforeach; ?>
+				</nav>
 			</div>
-			<nav class="kmbkle-nav">
-				<?php foreach ( $nav as $slug => $label ) : ?>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $slug ) ); ?>" class="kmbkle-nav-link <?php echo $current === $slug ? 'is-active' : ''; ?>">
-						<?php echo esc_html( $label ); ?>
-					</a>
-				<?php endforeach; ?>
-			</nav>
-		</div>
+		</header>
 		<?php
 	}
 }

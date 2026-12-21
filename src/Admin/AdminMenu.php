@@ -117,15 +117,34 @@ class AdminMenu {
 						<?php endif; ?>
 					</div>
 				</div>
-				<nav class="kmbkle-nav" aria-label="<?php esc_attr_e( 'KMBK License Engine Navigation', 'kmbk-license-engine' ); ?>">
-					<?php foreach ( $nav as $slug => $label ) : ?>
-						<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $slug ) ); ?>" class="kmbkle-nav-link <?php echo $current === $slug ? 'is-active' : ''; ?>">
-							<?php echo esc_html( $label ); ?>
-						</a>
-					<?php endforeach; ?>
-				</nav>
+				<div class="kmbkle-topbar-right">
+					<nav class="kmbkle-nav" aria-label="<?php esc_attr_e( 'KMBK License Engine Navigation', 'kmbk-license-engine' ); ?>">
+						<?php foreach ( $nav as $slug => $label ) : ?>
+							<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . $slug ) ); ?>" class="kmbkle-nav-link <?php echo $current === $slug ? 'is-active' : ''; ?>">
+								<?php echo esc_html( $label ); ?>
+							</a>
+						<?php endforeach; ?>
+					</nav>
+					<button type="button" id="kmbkle-theme-toggle" class="kmbkle-theme-toggle" aria-label="<?php esc_attr_e( 'Toggle dark mode', 'kmbk-license-engine' ); ?>" title="<?php esc_attr_e( 'Toggle dark mode', 'kmbk-license-engine' ); ?>">
+						<svg class="kmbkle-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+						<svg class="kmbkle-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+					</button>
+				</div>
 			</div>
 		</header>
+		<script>
+		(function(){
+			try {
+				var wrap = document.querySelector('.kmbkle-admin-wrap');
+				if (!wrap) return;
+				var saved = localStorage.getItem('kmbkle_theme');
+				var theme = (saved === 'dark' || saved === 'light')
+					? saved
+					: (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+				wrap.setAttribute('data-theme', theme);
+			} catch (e) {}
+		})();
+		</script>
 		<?php
 	}
 }

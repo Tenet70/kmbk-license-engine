@@ -12,6 +12,20 @@
 	}
 
 	document.addEventListener('DOMContentLoaded', function () {
+		// Dark mode toggle (persisted in localStorage, strictly scoped to .kmbkle-admin-wrap).
+		var toggleBtn = document.getElementById('kmbkle-theme-toggle');
+		var wrap = document.querySelector('.kmbkle-admin-wrap');
+		if (toggleBtn && wrap) {
+			toggleBtn.addEventListener('click', function () {
+				var current = wrap.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+				var next = current === 'dark' ? 'light' : 'dark';
+				wrap.setAttribute('data-theme', next);
+				try {
+					localStorage.setItem('kmbkle_theme', next);
+				} catch (e) {}
+			});
+		}
+
 		// Click-to-copy license keys & Ed25519 public key.
 		document.querySelectorAll('.kmbkle-copy-key').forEach(function (el) {
 			el.addEventListener('click', function () {

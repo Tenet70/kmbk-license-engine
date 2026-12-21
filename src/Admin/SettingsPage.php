@@ -64,6 +64,8 @@ class SettingsPage {
 				'custom_staging_patterns'  => sanitize_textarea_field( (string) wp_unslash( $_POST['custom_staging_patterns'] ?? '' ) ),
 				'blocked_domains_ips'      => sanitize_textarea_field( (string) wp_unslash( $_POST['blocked_domains_ips'] ?? '' ) ),
 				'trust_proxy_headers'      => ! empty( $_POST['trust_proxy_headers'] ) ? 1 : 0,
+				'api_log_retention_days'   => isset( $_POST['api_log_retention_days'] ) ? max( 0, absint( $_POST['api_log_retention_days'] ) ) : 30,
+				'skip_ok_verify_logs'      => ! empty( $_POST['skip_ok_verify_logs'] ) ? 1 : 0,
 				'send_delivery_email'      => ! empty( $_POST['send_delivery_email'] ) ? 1 : 0,
 				'email_from_name'          => sanitize_text_field( (string) wp_unslash( $_POST['email_from_name'] ?? '' ) ),
 				'email_from_address'       => sanitize_email( (string) wp_unslash( $_POST['email_from_address'] ?? '' ) ),
@@ -204,6 +206,23 @@ class SettingsPage {
 						</div>
 						<label class="kmbkle-switch">
 							<input type="checkbox" name="trust_proxy_headers" value="1" <?php checked( ! empty( $s['trust_proxy_headers'] ) ); ?> />
+							<span class="kmbkle-slider"></span>
+						</label>
+					</div>
+
+					<div class="kmbkle-field">
+						<label for="kmbkle_api_log_retention_days"><?php esc_html_e( 'API Log Retention (Days)', 'kmbk-license-engine' ); ?></label>
+						<input type="number" id="kmbkle_api_log_retention_days" name="api_log_retention_days" min="0" value="<?php echo esc_attr( (string) ( array_key_exists( 'api_log_retention_days', $s ) ? (int) $s['api_log_retention_days'] : 30 ) ); ?>" style="max-width:140px;" />
+						<span class="kmbkle-muted"><?php esc_html_e( 'Automatically prune API log rows older than this many days via daily WP-Cron. Set to 0 to keep forever.', 'kmbk-license-engine' ); ?></span>
+					</div>
+
+					<div class="kmbkle-toggle-row">
+						<div>
+							<strong><?php esc_html_e( 'Skip Logging Routine OK Verify Calls', 'kmbk-license-engine' ); ?></strong>
+							<span class="kmbkle-muted"><?php esc_html_e( 'Prevent high-volume routine /verify checks with result "ok" from drowning out activations, errors, and downloads.', 'kmbk-license-engine' ); ?></span>
+						</div>
+						<label class="kmbkle-switch">
+							<input type="checkbox" name="skip_ok_verify_logs" value="1" <?php checked( ! empty( $s['skip_ok_verify_logs'] ) ); ?> />
 							<span class="kmbkle-slider"></span>
 						</label>
 					</div>

@@ -297,7 +297,10 @@ class RestController {
 
 		$log_result = $lifecycle['in_grace_period'] ? 'grace_period' : ( $lifecycle['is_fallback'] ? 'expired_fallback' : 'ok' );
 		$log_note   = $lifecycle['in_grace_period'] ? 'Verified (Grace Period)' : ( $lifecycle['is_fallback'] ? 'Verified (Free Fallback)' : 'Verified' );
-		$this->activations->log( $license->id, 'verify', $domain . $site_path, $ip, $log_result, $log_note );
+		$skip_ok    = ! empty( kmbk_license_engine()->get_setting( 'skip_ok_verify_logs', 0 ) );
+		if ( ! ( 'ok' === $log_result && $skip_ok ) ) {
+			$this->activations->log( $license->id, 'verify', $domain . $site_path, $ip, $log_result, $log_note );
+		}
 
 		return $this->respond( kmbk_license_engine()->build_license_payload( $license, $product, $domain, $activation, $lifecycle ), 200 );
 	}

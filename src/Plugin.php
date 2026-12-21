@@ -63,10 +63,13 @@ final class Plugin {
 		$this->releases_repo = new ReleaseRepository();
 		$this->mailer        = new LicenseMailer( $this->products );
 
-		// Daily maintenance: expire overdue licenses, send expiry reminders, & prune old logs (>90 days).
+		// Daily maintenance: expire overdue licenses, send expiry reminders, & prune old API logs.
 		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->licenses, 'expire_overdue' ) );
 		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->mailer, 'process_expiry_reminders' ) );
-		add_action( 'kmbk_license_engine_daily_maintenance', array( $this->activations, 'prune_old_logs' ) );
+		add_action( 'kmbkle_prune_api_logs', array( $this->activations, 'prune_old_logs' ) );
+		if ( ! wp_next_scheduled( 'kmbkle_prune_api_logs' ) ) {
+			wp_schedule_event( time(), 'daily', 'kmbkle_prune_api_logs' );
+		}
 
 		// Core REST API endpoints (/activate, /deactivate, /verify, /trial, /feedback).
 		( new RestController( $this->products, $this->licenses, $this->activations ) )->register_hooks();

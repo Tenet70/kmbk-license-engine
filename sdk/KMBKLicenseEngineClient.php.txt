@@ -189,6 +189,7 @@ class KMBKLicenseEngineClient {
 		);
 
 		delete_option( $this->option_key );
+		delete_transient( $this->verify_cache_key( $key ) );
 		delete_transient( $this->cache_key );
 		delete_transient( 'kmbkle_upd_' . $this->product );
 		return true;
@@ -216,8 +217,13 @@ class KMBKLicenseEngineClient {
 			);
 		}
 
-		if ( ! $force_refresh ) {
-			$cached = get_transient( $this->cache_key );
+		$verify_cache_key = $this->verify_cache_key( $key );
+
+		if ( $force_refresh ) {
+			delete_transient( $verify_cache_key );
+			delete_transient( $this->cache_key );
+		} else {
+			$cached = get_transient( $verify_cache_key );
 			if ( is_array( $cached ) && ! $this->is_grace_window_elapsed( $cached ) ) {
 				if ( empty( $cached['valid'] ) && 'expired_fallback' !== (string) ( $cached['status'] ?? '' ) ) {
 					return $cached;
@@ -236,7 +242,7 @@ class KMBKLicenseEngineClient {
 
 			if ( $is_usable && ! $this->is_grace_window_elapsed( $stored ) && ( time() - $last_ok ) < $ttl && $this->verify_payload_signature( $stored ) ) {
 				$remaining = max( 60, $ttl - ( time() - $last_ok ) );
-				set_transient( $this->cache_key, $stored, $remaining );
+				set_transient( $verify_cache_key, $stored, $remaining );
 				return $stored;
 			}
 		}
@@ -272,11 +278,11 @@ class KMBKLicenseEngineClient {
 							'entitlements'    => array(),
 						)
 					);
-					set_transient( $this->cache_key, $fallback, HOUR_IN_SECONDS );
+					set_transient( $verify_cache_key, $fallback, 20 * MINUTE_IN_SECONDS );
 					return $fallback;
 				}
 				if ( ! empty( $stored['valid'] ) || ! empty( $stored['pro_active'] ) || 'expired_fallback' === (string) ( $stored['status'] ?? '' ) ) {
-					set_transient( $this->cache_key, $stored, HOUR_IN_SECONDS );
+					set_transient( $verify_cache_key, $stored, 20 * MINUTE_IN_SECONDS );
 					return $stored;
 				}
 			}
@@ -316,7 +322,7 @@ class KMBKLicenseEngineClient {
 			'renewal_url'     => (string) ( $remote['renewal_url'] ?? '' ),
 			'code'            => (string) ( $remote['code'] ?? 'invalid' ),
 		);
-		set_transient( $this->cache_key, $invalid, HOUR_IN_SECONDS );
+		set_transient( $verify_cache_key, $invalid, HOUR_IN_SECONDS );
 		return $invalid;
 	}
 
@@ -1012,7 +1018,14 @@ class KMBKLicenseEngineClient {
 			),
 			false
 		);
-		set_transient( $this->cache_key, $data, $cache_ttl );
+		set_transient( $this->verify_cache_key( $license_key ), $data, $cache_ttl );
+	}
+
+	/**
+	 * Build a license + domain specific transient cache key for /v1/verify responses.
+	 */
+	private function verify_cache_key( string $license_key ): string {
+		return 'kmbkle_verify_cache_' . md5( strtoupper( trim( $license_key ) ) . $this->current_domain() );
 	}
 
 	/**

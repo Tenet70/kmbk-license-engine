@@ -26,6 +26,9 @@ final class Activator {
 		if ( ! wp_next_scheduled( 'kmbk_license_engine_daily_maintenance' ) ) {
 			wp_schedule_event( time(), 'daily', 'kmbk_license_engine_daily_maintenance' );
 		}
+		if ( ! wp_next_scheduled( 'kmbkle_prune_api_logs' ) ) {
+			wp_schedule_event( time(), 'daily', 'kmbkle_prune_api_logs' );
+		}
 
 		update_option( 'kmbk_license_engine_version', KMBK_LICENSE_ENGINE_VERSION );
 		update_option( 'kmbk_license_engine_db_version', KMBK_LICENSE_ENGINE_DB_VERSION );
@@ -36,6 +39,10 @@ final class Activator {
 		$ts = wp_next_scheduled( 'kmbk_license_engine_daily_maintenance' );
 		if ( $ts ) {
 			wp_unschedule_event( $ts, 'kmbk_license_engine_daily_maintenance' );
+		}
+		$prune_ts = wp_next_scheduled( 'kmbkle_prune_api_logs' );
+		if ( $prune_ts ) {
+			wp_unschedule_event( $prune_ts, 'kmbkle_prune_api_logs' );
 		}
 		flush_rewrite_rules();
 	}
@@ -51,6 +58,8 @@ final class Activator {
 			'custom_staging_patterns'  => '',
 			'blocked_domains_ips'      => '',
 			'trust_proxy_headers'      => 0,
+			'api_log_retention_days'   => 30,
+			'skip_ok_verify_logs'      => 0,
 			'enable_woocommerce'       => 1,
 			'revoke_on_wc_refund'      => 1,
 			'stripe_webhook_secret'    => '',

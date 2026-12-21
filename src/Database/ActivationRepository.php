@@ -597,13 +597,25 @@ class ActivationRepository {
 	}
 
 	/**
-	 * Daily cron: keep audit logs lean (delete entries older than 90 days).
+	 * Daily cron / manual prune: keep audit logs lean based on retention setting.
+	 *
+	 * @param int|null $retention_days Override retention days (0 = keep forever). Defaults to `api_log_retention_days` setting (30).
+	 * @return int Number of deleted log rows.
 	 */
-	public function prune_old_logs(): void {
+	public function prune_old_logs( ?int $retention_days = null ): int {
+		if ( null === $retention_days ) {
+			$setting        = kmbk_license_engine()->get_setting( 'api_log_retention_days', 30 );
+			$retention_days = is_numeric( $setting ) ? max( 0, (int) $setting ) : 30;
+		}
+		if ( $retention_days <= 0 ) {
+			return 0;
+		}
+
 		global $wpdb;
 		$table  = $this->logs_table();
-		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( 90 * DAY_IN_SECONDS ) );
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $retention_days * DAY_IN_SECONDS ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
-		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
+		$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
+		return is_int( $deleted ) ? $deleted : 0;
 	}
 }

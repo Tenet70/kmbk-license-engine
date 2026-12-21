@@ -188,7 +188,7 @@ class SettingsPage {
 							<input type="text" id="kmbkle_key_prefix" name="key_prefix" value="<?php echo esc_attr( (string) ( $s['key_prefix'] ?? 'KMBK' ) ); ?>" style="text-transform:uppercase;" placeholder="KMBK" />
 						</div>
 						<div class="kmbkle-field">
-							<label for="kmbkle_rate_limit"><?php esc_html_e( 'Max Requests / Min / IP', 'kmbk-license-engine' ); ?></label>
+							<label for="kmbkle_rate_limit"><?php esc_html_e( 'Rate Limit / Min', 'kmbk-license-engine' ); ?></label>
 							<input type="number" id="kmbkle_rate_limit" name="rate_limit_per_minute" min="10" value="<?php echo esc_attr( (string) ( $s['rate_limit_per_minute'] ?? 60 ) ); ?>" />
 						</div>
 						<div class="kmbkle-field">

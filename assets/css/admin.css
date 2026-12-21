@@ -21,7 +21,7 @@
 	background: var(--kmbkle-bg);
 	border: 1px solid var(--kmbkle-border);
 	border-radius: 14px;
-	padding: 20px 24px 28px;
+	padding: 20px 24px 96px;
 	margin: 16px 20px 40px 0;
 	max-width: 1280px;
 }
@@ -251,6 +251,22 @@
 	box-shadow: var(--kmbkle-shadow);
 }
 
+.kmbkle-admin-wrap .kmbkle-card {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.kmbkle-admin-wrap .kmbkle-card .kmbkle-card-head {
+	margin-bottom: 0;
+}
+
+.kmbkle-admin-wrap .kmbkle-card .kmbkle-field,
+.kmbkle-admin-wrap .kmbkle-card .kmbkle-field-row,
+.kmbkle-admin-wrap .kmbkle-card .kmbkle-field-row-2 {
+	margin-bottom: 0;
+}
+
 .kmbkle-admin-wrap .kmbkle-card--danger {
 	border-color: var(--kmbkle-danger-border);
 	background: var(--kmbkle-danger-bg);
@@ -450,6 +466,7 @@
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 12px;
+	align-items: end;
 	margin-bottom: 14px;
 }
 
@@ -457,6 +474,7 @@
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 12px;
+	align-items: end;
 	margin-bottom: 14px;
 }
 
@@ -664,14 +682,14 @@
 /* Sticky Save Bar */
 .kmbkle-admin-wrap .kmbkle-sticky-savebar {
 	position: sticky;
-	bottom: 16px;
-	margin-top: 20px;
+	bottom: 0;
+	margin-top: 24px;
 	padding: 14px 20px;
 	border-radius: 12px;
-	background: rgba(255, 255, 255, 0.9);
+	background: rgba(255, 255, 255, 0.96);
 	backdrop-filter: blur(8px);
 	border: 1px solid var(--kmbkle-border);
-	box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+	box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;

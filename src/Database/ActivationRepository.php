@@ -618,4 +618,48 @@ class ActivationRepository {
 		$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
 		return is_int( $deleted ) ? $deleted : 0;
 	}
+
+	/**
+	 * Manually clear API log entries using a flexible scope selector.
+	 *
+	 * @param string $scope One of: older_30d, older_7d, older_24h, ok_verify, all.
+	 * @return int Number of deleted log rows.
+	 */
+	public function clear_logs( string $scope = 'older_30d' ): int {
+		global $wpdb;
+		$table = $this->logs_table();
+
+		switch ( $scope ) {
+			case 'older_7d':
+				$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( 7 * DAY_IN_SECONDS ) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+				$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
+				break;
+
+			case 'older_24h':
+				$cutoff = gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+				$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
+				break;
+
+			case 'ok_verify':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+				$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE event = 'verify' AND result = 'ok'", $table ) );
+				break;
+
+			case 'all':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+				$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) );
+				break;
+
+			case 'older_30d':
+			default:
+				$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( 30 * DAY_IN_SECONDS ) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+				$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', $table, $cutoff ) );
+				break;
+		}
+
+		return is_int( $deleted ) ? $deleted : 0;
+	}
 }

@@ -980,6 +980,29 @@
 	background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
 }
 
+.kmbkle-admin-wrap .kmbkle-clear-logs-bar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.kmbkle-admin-wrap .kmbkle-clear-logs-bar select {
+	background: var(--kmbkle-surface-subtle);
+	border: 1px solid var(--kmbkle-border);
+	border-radius: 8px;
+	color: var(--kmbkle-text);
+	font-size: 13px;
+	padding: 6px 10px;
+	min-height: 36px;
+}
+
+.kmbkle-admin-wrap[data-theme="dark"] .kmbkle-clear-logs-bar select {
+	background: #0b1120;
+	border-color: #334155;
+	color: #f8fafc;
+}
+
 /* Responsive */
 @media (max-width: 1024px) {
 	.kmbkle-admin-wrap .kmbkle-settings-grid,

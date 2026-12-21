@@ -35,6 +35,29 @@ class SettingsPage {
 			}
 		}
 
+		// Flexible manual API log clearing (available in both Free & Pro).
+		if ( ! empty( $_POST['kmbkle_clear_logs_nonce'] ) ) {
+			if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kmbkle_clear_logs_nonce'] ) ), 'kmbkle_clear_logs' ) ) {
+				$scope   = sanitize_key( (string) wp_unslash( $_POST['clear_scope'] ?? 'older_30d' ) );
+				$allowed = array( 'older_30d', 'older_7d', 'older_24h', 'ok_verify', 'all' );
+				if ( ! in_array( $scope, $allowed, true ) ) {
+					$scope = 'older_30d';
+				}
+				$deleted = kmbk_license_engine()->activations->clear_logs( $scope );
+				wp_safe_redirect(
+					add_query_arg(
+						array(
+							'page'          => 'kmbk-license-engine-settings',
+							'tab'           => 'general',
+							'kmbkle_pruned' => $deleted,
+						),
+						admin_url( 'admin.php' )
+					)
+				);
+				exit;
+			}
+		}
+
 		if ( empty( $_POST['kmbkle_settings_nonce'] ) ) {
 			return;
 		}
@@ -109,6 +132,10 @@ class SettingsPage {
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$msg = sanitize_key( (string) wp_unslash( $_GET['kmbkle_msg'] ?? '' ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$has_pruned = isset( $_GET['kmbkle_pruned'] );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$pruned_count = $has_pruned ? absint( $_GET['kmbkle_pruned'] ) : 0;
 		?>
 		<div class="wrap kmbkle-admin-wrap kmbkle-admin">
 			<?php
@@ -126,6 +153,17 @@ class SettingsPage {
 				<div class="kmbkle-toast kmbkle-toast--success" role="status"><?php esc_html_e( 'Customer License Portal page created and assigned!', 'kmbk-license-engine' ); ?></div>
 			<?php elseif ( 'keys_regenerated' === $msg ) : ?>
 				<div class="kmbkle-toast kmbkle-toast--warning" role="status"><?php esc_html_e( 'Signing keypair regenerated. Update any distributed plugins pinned to the old public key.', 'kmbk-license-engine' ); ?></div>
+			<?php elseif ( $has_pruned ) : ?>
+				<div class="kmbkle-toast kmbkle-toast--success" role="status">
+					<?php
+					if ( $pruned_count > 0 ) {
+						/* translators: %d: number of deleted log entries */
+						printf( esc_html__( 'Deleted %d log entries.', 'kmbk-license-engine' ), (int) $pruned_count );
+					} else {
+						esc_html_e( 'No matching log entries found to delete.', 'kmbk-license-engine' );
+					}
+					?>
+				</div>
 			<?php endif; ?>
 
 			<?php if ( count( $tabs ) > 1 ) : ?>
@@ -225,6 +263,27 @@ class SettingsPage {
 							<input type="checkbox" name="skip_ok_verify_logs" value="1" <?php checked( ! empty( $s['skip_ok_verify_logs'] ) ); ?> />
 							<span class="kmbkle-slider"></span>
 						</label>
+					</div>
+
+					<div class="kmbkle-field">
+						<label for="kmbkle_settings_clear_scope"><?php esc_html_e( 'Manual API Log Cleanup', 'kmbk-license-engine' ); ?></label>
+						<div class="kmbkle-clear-logs-bar">
+							<select id="kmbkle_settings_clear_scope" name="clear_scope" form="kmbkle-clear-logs-form">
+								<option value="older_30d" selected="selected"><?php esc_html_e( 'Older than 30 days', 'kmbk-license-engine' ); ?></option>
+								<option value="older_7d"><?php esc_html_e( 'Older than 7 days', 'kmbk-license-engine' ); ?></option>
+								<option value="older_24h"><?php esc_html_e( 'Older than 24 hours', 'kmbk-license-engine' ); ?></option>
+								<option value="ok_verify"><?php esc_html_e( 'Routine "OK" verify logs only', 'kmbk-license-engine' ); ?></option>
+								<option value="all"><?php esc_html_e( 'ALL logs (clear entire table)', 'kmbk-license-engine' ); ?></option>
+							</select>
+							<button
+								type="submit"
+								form="kmbkle-clear-logs-form"
+								class="kmbkle-btn kmbkle-btn-outline"
+								onclick="var s=document.getElementById('kmbkle_settings_clear_scope');var v=s?s.value:'older_30d';var m=v==='all'?'Are you sure you want to permanently delete ALL API logs? This cannot be undone.':'Delete matching API log entries ('+(s?s.options[s.selectedIndex].text:v)+')?';return confirm(m);"
+							>
+								<?php esc_html_e( 'Clear Logs', 'kmbk-license-engine' ); ?>
+							</button>
+						</div>
 					</div>
 
 					<div class="kmbkle-toggle-row">
@@ -436,6 +495,10 @@ class SettingsPage {
 
 		<form method="post" id="kmbkle-regen-keys-form" style="display:none;">
 			<?php wp_nonce_field( 'kmbkle_regen_signing_keys', 'kmbkle_regen_signing_nonce' ); ?>
+		</form>
+
+		<form method="post" id="kmbkle-clear-logs-form" style="display:none;">
+			<?php wp_nonce_field( 'kmbkle_clear_logs', 'kmbkle_clear_logs_nonce' ); ?>
 		</form>
 
 		<?php if ( ! kmbk_license_engine()->is_pro() && ! defined( 'KMBK_LICENSE_ENGINE_PRO_VERSION' ) ) : ?>

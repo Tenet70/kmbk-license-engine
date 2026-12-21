@@ -2,7 +2,9 @@
 
 .kmbkle-admin-wrap {
 	--kmbkle-bg: #f1f5f9;
+	--kmbkle-bg-subtle: #f8fafc;
 	--kmbkle-surface: #ffffff;
+	--kmbkle-surface-elevated: #ffffff;
 	--kmbkle-surface-subtle: #f8fafc;
 	--kmbkle-border: #e2e8f0;
 	--kmbkle-text: #0f172a;
@@ -30,6 +32,11 @@
 .kmbkle-admin-wrap *::before,
 .kmbkle-admin-wrap *::after {
 	box-sizing: border-box;
+}
+
+.kmbkle-admin-wrap h2,
+.kmbkle-admin-wrap h3 {
+	color: var(--kmbkle-text);
 }
 
 /* Top Bar with Gradient Accent Line */
@@ -815,7 +822,9 @@
 /* Dark Mode Theme Overrides (strictly scoped) */
 .kmbkle-admin-wrap[data-theme="dark"] {
 	--kmbkle-bg: #0f172a;
+	--kmbkle-bg-subtle: #162033;
 	--kmbkle-surface: #1e293b;
+	--kmbkle-surface-elevated: #243247;
 	--kmbkle-surface-subtle: #0b1120;
 	--kmbkle-border: #334155;
 	--kmbkle-text: #f8fafc;

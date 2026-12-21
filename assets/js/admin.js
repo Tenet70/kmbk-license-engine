@@ -26,15 +26,17 @@
 			});
 		});
 
-		// Explicit "Copy Key" button.
+		// Explicit "Copy Key" / "Copy URL" buttons (supports data-copy-text or data-copy-target).
 		document.querySelectorAll('.kmbkle-copy-btn').forEach(function (btn) {
 			btn.addEventListener('click', function () {
+				var directText = btn.getAttribute('data-copy-text') || '';
 				var target = document.getElementById(btn.getAttribute('data-copy-target') || '');
+				var text = directText ? directText : (target ? target.textContent.trim() : '');
 				var label = btn.querySelector('span');
-				if (!target) {
+				if (!text) {
 					return;
 				}
-				copyText(target.textContent.trim(), function () {
+				copyText(text, function () {
 					if (label) {
 						var prev = label.textContent;
 						label.textContent = 'Copied!';

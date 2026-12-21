@@ -78,24 +78,61 @@ class DashboardPage {
 				</div>
 			</div>
 
-			<div class="kmbkle-grid-2">
+			<div class="kmbkle-stack">
 				<div class="kmbkle-panel">
-					<h2><?php esc_html_e( 'REST API Endpoints', 'kmbk-license-engine' ); ?></h2>
-					<table class="widefat striped">
-						<tbody>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/activate' ); ?></code></td><td><?php esc_html_e( 'Activate key (staging-aware & signed)', 'kmbk-license-engine' ); ?></td></tr>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/deactivate' ); ?></code></td><td><?php esc_html_e( 'Free up a seat by domain or instance_id', 'kmbk-license-engine' ); ?></td></tr>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/verify' ); ?></code></td><td><?php esc_html_e( 'Verify status, tier, bundles & Ed25519 signature', 'kmbk-license-engine' ); ?></td></tr>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/trial' ); ?></code></td><td><?php esc_html_e( 'Provision 1-time free trial key (if enabled)', 'kmbk-license-engine' ); ?></td></tr>
-							<tr><td><code>POST</code></td><td><code><?php echo esc_html( $api_base . '/feedback' ); ?></code></td><td><?php esc_html_e( 'Collect opt-in deactivation feedback', 'kmbk-license-engine' ); ?></td></tr>
-							<?php
-							/**
-							 * Allow KMBK License Engine Pro to list Pro REST endpoints (/update-check, /download, CRUD API, webhooks).
-							 */
-							do_action( 'kmbk_license_engine_dashboard_api_rows', $api_base );
-							?>
-						</tbody>
-					</table>
+					<div class="kmbkle-panel-header">
+						<div>
+							<h2 style="margin:0 0 2px;"><?php esc_html_e( 'REST API Endpoints', 'kmbk-license-engine' ); ?></h2>
+							<p class="kmbkle-muted">
+								<?php esc_html_e( 'Base URL:', 'kmbk-license-engine' ); ?>
+								<code id="kmbkle-api-base" class="kmbkle-copy-key"><?php echo esc_html( $api_base ); ?></code>
+							</p>
+						</div>
+						<button type="button" class="kmbkle-btn kmbkle-btn-secondary kmbkle-copy-btn" data-copy-target="kmbkle-api-base">
+							<span><?php esc_html_e( 'Copy Base URL', 'kmbk-license-engine' ); ?></span>
+						</button>
+					</div>
+					<div class="kmbkle-table-wrap">
+						<table class="widefat striped kmbkle-api-table">
+							<thead>
+								<tr>
+									<th class="kmbkle-col-method"><?php esc_html_e( 'Method', 'kmbk-license-engine' ); ?></th>
+									<th class="kmbkle-col-endpoint"><?php esc_html_e( 'Endpoint', 'kmbk-license-engine' ); ?></th>
+									<th><?php esc_html_e( 'Description', 'kmbk-license-engine' ); ?></th>
+								</tr>
+							</thead>
+							<tbody>
+								<?php
+								$core_endpoints = array(
+									array( 'POST', '/activate', __( 'Activate key (staging-aware & signed)', 'kmbk-license-engine' ) ),
+									array( 'POST', '/deactivate', __( 'Free up a seat by domain or instance_id', 'kmbk-license-engine' ) ),
+									array( 'POST', '/verify', __( 'Verify status, tier, bundles & Ed25519 signature', 'kmbk-license-engine' ) ),
+									array( 'POST', '/trial', __( 'Provision 1-time free trial key (if enabled)', 'kmbk-license-engine' ) ),
+									array( 'POST', '/feedback', __( 'Collect opt-in deactivation feedback', 'kmbk-license-engine' ) ),
+								);
+								foreach ( $core_endpoints as $ep ) :
+									$full_url = $api_base . $ep[1];
+									?>
+									<tr>
+										<td class="kmbkle-col-method"><span class="kmbkle-method-pill kmbkle-method--post"><?php echo esc_html( $ep[0] ); ?></span></td>
+										<td class="kmbkle-col-endpoint">
+											<span class="kmbkle-endpoint-cell">
+												<code><?php echo esc_html( $ep[1] ); ?></code>
+												<button type="button" class="kmbkle-copy-mini kmbkle-copy-btn" data-copy-text="<?php echo esc_attr( $full_url ); ?>" title="<?php esc_attr_e( 'Copy full URL', 'kmbk-license-engine' ); ?>"><span><?php esc_html_e( 'Copy', 'kmbk-license-engine' ); ?></span></button>
+											</span>
+										</td>
+										<td class="kmbkle-col-desc"><?php echo esc_html( $ep[2] ); ?></td>
+									</tr>
+								<?php endforeach; ?>
+								<?php
+								/**
+								 * Allow KMBK License Engine Pro to list Pro REST endpoints (/update-check, /download, CRUD API, webhooks).
+								 */
+								do_action( 'kmbk_license_engine_dashboard_api_rows', $api_base );
+								?>
+							</tbody>
+						</table>
+					</div>
 				</div>
 
 				<div class="kmbkle-panel">
